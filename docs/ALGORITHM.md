@@ -1,6 +1,6 @@
 # Reaction Decoder Tool mapping algorithm
 
-Syed Asad Rahman, BioInception PVT LTD. [Contact](mailto:asad.rahman@bioinceptionlabs.com)
+Syed Asad Rahman, BioInception PVT LTD. [info@bioinceptionlabs.com](mailto:info@bioinceptionlabs.com)
 
 Reaction Decoder Tool (RDT) uses graph matching to assign atoms in reactants
 to atoms in products. It looks for conserved structure, ranks candidate maps

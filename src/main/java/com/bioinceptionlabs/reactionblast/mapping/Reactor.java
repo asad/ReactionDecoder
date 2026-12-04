@@ -71,7 +71,7 @@ import static org.openscience.smsd.ExtAtomContainerManipulator.removeHydrogensEx
 
 /**
  *
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public class Reactor extends BasicDebugger implements Serializable {
 
@@ -1306,7 +1306,7 @@ public class Reactor extends BasicDebugger implements Serializable {
 
     /**
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static abstract class Debugger extends BasicDebugger {
 
@@ -1758,7 +1758,7 @@ public class Reactor extends BasicDebugger implements Serializable {
 
 
     /**
-     * @Author: Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @Author: Syed Asad Rahman <info@bioinceptionlabs.com>
      * @Date: 2009/06/3
      * @Revision: 1.10
      */

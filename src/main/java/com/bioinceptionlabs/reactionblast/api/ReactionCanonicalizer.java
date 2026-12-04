@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2007-2026 Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>.
+ * Copyright (C) 2007-2026 Syed Asad Rahman <info@bioinceptionlabs.com>.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -48,7 +48,7 @@ import java.util.TreeMap;
  * - Leber (2008): R-matrix canonicalization for enzymatic reactions
  * - Phan et al. (2025): SynKit graph-based reaction canonicalization
  *
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public final class ReactionCanonicalizer {
 

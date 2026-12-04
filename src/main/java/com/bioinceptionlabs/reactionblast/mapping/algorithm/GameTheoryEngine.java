@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2003-2026 Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>.
+ * Copyright (C) 2003-2026 Syed Asad Rahman <info@bioinceptionlabs.com>.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -81,7 +81,7 @@ import com.bioinceptionlabs.reactionblast.tools.SmilesMoleculeLabeller;
 import com.bioinceptionlabs.reactionblast.tools.MoleculeTools.AtomContainerSetComparator;
 
 /**
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 interface IGameTheory {
 
@@ -99,7 +99,7 @@ interface IGameTheory {
 }
 
 /**
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 interface IGraphTheoryMatrix {
 
@@ -123,7 +123,7 @@ interface IGraphTheoryMatrix {
  * Merges: BaseGameTheory, GameTheoryFactory, GameTheoryMax, GameTheoryMin,
  *         GameTheoryMixture, GameTheoryRings, GameTheoryMatrix
  *
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public abstract class GameTheoryEngine extends Debugger implements IGameTheory, Serializable {
 

@@ -71,7 +71,7 @@ import static org.openscience.smsd.ExtAtomContainerManipulator.cloneWithIDs;
 
 /**
  * @contact Syed Asad Rahman, BioInception.
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public class GraphMatcher extends Debugger {
 
@@ -86,7 +86,7 @@ public class GraphMatcher extends Debugger {
     private static final long MATCHER_SHUTDOWN_TIMEOUT_MS = 2_000L;
 
     /**
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static abstract class AbstractGraphMatching {
 
@@ -626,7 +626,7 @@ public class GraphMatcher extends Debugger {
 
     /**
      *
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static class Combination implements Serializable, Comparable<Combination>, Comparator<Combination> {
 
@@ -705,7 +705,7 @@ public class GraphMatcher extends Debugger {
     /**
      *
      * @author Syed Asad Rahman, BioInception
-     * @contact asad.rahman@bioinceptionlabs.com
+     * @contact info@bioinceptionlabs.com
      */
     public static class GraphMatching extends AbstractGraphMatching implements Serializable {
 
@@ -916,7 +916,7 @@ public class GraphMatcher extends Debugger {
 
     /**
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static class MCSSolution implements Serializable {
 
@@ -1032,7 +1032,7 @@ public class GraphMatcher extends Debugger {
 
     /**
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static class MCSThread implements Callable<MCSSolution> {
 

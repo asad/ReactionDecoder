@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2007-2026 Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>.
+ * Copyright (C) 2007-2026 Syed Asad Rahman <info@bioinceptionlabs.com>.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -69,7 +69,7 @@ import static com.bioinceptionlabs.reactionblast.tools.MoleculeTools.ExtReaction
  * This class marks the bond changes
  *
  * @contact Syed Asad Rahman, BioInception.
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public class BondChangeCalculator extends MechanismHelpers.Utility implements IChangeCalculator {
 
@@ -790,7 +790,7 @@ public class BondChangeCalculator extends MechanismHelpers.Utility implements IC
         result.append(NEW_LINE).append("++++++++++++++++++++++++++++++++++++++++++++++").append(NEW_LINE);
         result.append(NEW_LINE).append("Contact: Syed Asad Rahman,");
         result.append(NEW_LINE).append("\t BioInception");
-        result.append(NEW_LINE).append("e-mail: asad.rahman@bioinceptionlabs.com");
+        result.append(NEW_LINE).append("e-mail: info@bioinceptionlabs.com");
         result.append(NEW_LINE).append("++++++++++++++++++++++++++++++++++++++++++++++").append(NEW_LINE);
         result.append(NEW_LINE).append("ecBLAST software can perform atom-atom mapping,");
         result.append(NEW_LINE).append("marks bond changes between reactions, calculate");

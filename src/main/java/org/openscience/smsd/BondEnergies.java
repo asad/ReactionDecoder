@@ -1,4 +1,4 @@
-/* Copyright (C) 2009-2020  Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+/* Copyright (C) 2009-2020  Syed Asad Rahman <info@bioinceptionlabs.com>
  *
  * Contact: cdk-devel@lists.sourceforge.net
  *
@@ -187,7 +187,7 @@ import org.openscience.cdk.isomorphism.matchers.IQueryAtom;
  *
  * 
  * 
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public class BondEnergies {
 

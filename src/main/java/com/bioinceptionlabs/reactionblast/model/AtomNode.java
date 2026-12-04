@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2007-2026 Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>.
+ * Copyright (C) 2007-2026 Syed Asad Rahman <info@bioinceptionlabs.com>.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -22,7 +22,7 @@ package com.bioinceptionlabs.reactionblast.model;
  * Graph node representing an atom. Toolkit-agnostic — implementations
  * wrap CDK IAtom, RDKit Atom, OpenBabel OBAtom, etc.
  *
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public interface AtomNode {
 

@@ -20,7 +20,7 @@ import com.bioinceptionlabs.reactionblast.tools.StandardizeReaction;
 import com.bioinceptionlabs.testgroups.FullRegression;
 
 /**
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 @Category(FullRegression.class)
 public class SMARTS2AAMTest extends MappingUtility {

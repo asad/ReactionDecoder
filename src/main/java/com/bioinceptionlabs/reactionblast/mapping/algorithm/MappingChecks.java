@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2003-2026 Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>.
+ * Copyright (C) 2003-2026 Syed Asad Rahman <info@bioinceptionlabs.com>.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -60,7 +60,7 @@ import com.bioinceptionlabs.reactionblast.mapping.ReactionContainer;
 import com.bioinceptionlabs.reactionblast.legacy.EBIMatrix;
 
 /**
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 interface IResult {
     abstract Holder getUpdatedHolder();
@@ -72,7 +72,7 @@ interface IResult {
  * Merges: Selector, ChooseWinner, MaxSelection, MinSelection,
  *         ReactionIsomorphismHandler, RuleBasedMappingHandler
  *
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public final class MappingChecks {
 

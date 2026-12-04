@@ -47,7 +47,7 @@ public final class MoleculeTools {
     /**
      *
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      *
      */
     public static abstract class BasicDebugger {
@@ -170,7 +170,7 @@ public final class MoleculeTools {
     /**
      *
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      *
      * GraphAtomContainer Comparator
      */
@@ -338,7 +338,7 @@ public final class MoleculeTools {
     /**
      *
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static class ExtReactionManipulatorTool extends ReactionManipulator {
 
@@ -439,7 +439,7 @@ public final class MoleculeTools {
     /**
      * @refer for valency http://en.wikipedia.org/wiki/Periodic_table_(valence)
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static class ValencyCalculator {
 

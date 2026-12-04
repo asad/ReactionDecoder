@@ -139,4 +139,4 @@ RDT is released under the GNU Lesser General Public License v3.0. Copyright belo
 
 Related work on R-matrix canonicalisation and R-strings is described in M. Leber's dissertation, *Kodierung enzymatischer Reaktionen*, University of Cologne (2008).
 
-Contact [Syed Asad Rahman](mailto:asad.rahman@bioinceptionlabs.com).
+Contact [info@bioinceptionlabs.com](mailto:info@bioinceptionlabs.com).

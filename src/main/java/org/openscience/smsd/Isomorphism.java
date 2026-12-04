@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2009-2020  Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * Copyright (C) 2009-2020  Syed Asad Rahman <info@bioinceptionlabs.com>
  *
  * Contact: cdk-devel@lists.sourceforge.net
  *
@@ -43,7 +43,7 @@ import org.openscience.smsd.AtomBondMatcher.BondMatcher;
  * Finds maximum common substructures using SMSD. Parsed query predicates use
  * CDK, whose connected search allows extra bonds outside the common substructure.
  *
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public final class Isomorphism extends BaseMapping implements Serializable {
 

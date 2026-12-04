@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2007-2026 Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>.
+ * Copyright (C) 2007-2026 Syed Asad Rahman <info@bioinceptionlabs.com>.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -37,7 +37,7 @@ import com.bioinceptionlabs.reactionblast.tools.ChemicalFileIO.MDLV2000RXNWriter
 
 /**
  * @contact Syed Asad Rahman, BioInception.
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 class Helper extends ChemicalFormatParser {
 
@@ -54,7 +54,7 @@ class Helper extends ChemicalFormatParser {
         sb.append(NEW_LINE);
         sb.append("Author: Syed Asad Rahman");
         sb.append(NEW_LINE);
-        sb.append("e-mail: asad.rahman@bioinceptionlabs.com");
+        sb.append("e-mail: info@bioinceptionlabs.com");
         sb.append(NEW_LINE);
         sb.append("BioInception");
         sb.append(NEW_LINE);

@@ -43,7 +43,7 @@ import static org.junit.Assert.assertTrue;
  * Metrics: bond-change consistency (does RDT find the same reacting bonds),
  * mapping success rate, and throughput (reactions/sec).
  *
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 @Category(Benchmark.class)
 public class USPTO50KBenchmarkTest {

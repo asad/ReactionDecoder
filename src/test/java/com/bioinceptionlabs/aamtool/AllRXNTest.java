@@ -25,7 +25,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * Checks mapping coverage for the reaction collections in the test resources.
  *
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 @Category(FullRegression.class)
 public class AllRXNTest extends MappingUtility {

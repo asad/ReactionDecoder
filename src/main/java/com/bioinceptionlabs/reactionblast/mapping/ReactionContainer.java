@@ -53,7 +53,7 @@ import static org.openscience.smsd.ExtAtomContainerManipulator.removeHydrogens;
  *
  *
  * @Author: Syed Asad Rahman
- * @Contact: asad.rahman@bioinceptionlabs.com
+ * @Contact: info@bioinceptionlabs.com
  * @Copyright (C) 2004-2004 The Atom Mapper Tool (AMT) project
  * @Date: 2004/06/3
  * @RCSfile: ReactionContainer.java,v
@@ -76,7 +76,7 @@ import static org.openscience.smsd.ExtAtomContainerManipulator.removeHydrogens;
  * 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 /**
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 interface IKey extends Comparable<ReactionContainer.Key>, Comparator<ReactionContainer.Key> {
 
@@ -416,7 +416,7 @@ public class ReactionContainer implements Cloneable, Serializable {
 
     /**
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static class Key implements IKey, Serializable {
 
@@ -498,7 +498,7 @@ public class ReactionContainer implements Cloneable, Serializable {
 
     /**
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static class MolMapping extends Object implements Serializable {
 
@@ -694,7 +694,7 @@ public class ReactionContainer implements Cloneable, Serializable {
     /**
      *
      *
-     * @Author: Syed Asad Rahman: asad.rahman@bioinceptionlabs.com
+     * @Author: Syed Asad Rahman: info@bioinceptionlabs.com
      * @Copyright (C) 2004-2004 The Atom Mapper Tool (AMT) project
      * @Date: 2004/06/3
      * @Revision: 1.10
@@ -939,7 +939,7 @@ public class ReactionContainer implements Cloneable, Serializable {
 
     /**
      * @contact Syed Asad Rahman, BioInception.
-     * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+     * @author Syed Asad Rahman <info@bioinceptionlabs.com>
      */
     public static class CDKReactionBuilder extends BasicDebugger implements Serializable {
 
@@ -1439,7 +1439,7 @@ public class ReactionContainer implements Cloneable, Serializable {
      *
      * @Copyright (C) 2004-2004 The Atom Mapper Tool (AMT) project
      *
-     * @Contact: asad.rahman@bioinceptionlabs.com
+     * @Contact: info@bioinceptionlabs.com
      *
      * @This program is free software; you can redistribute it and/or modify it
      * under the terms of the GNU Lesser General Public License as published by the
@@ -1649,7 +1649,7 @@ public class ReactionContainer implements Cloneable, Serializable {
      *
      * @Copyright (C) 2004-2004 The Atom Mapper Tool (AMT) project
      *
-     * @Contact: asad.rahman@bioinceptionlabs.com
+     * @Contact: info@bioinceptionlabs.com
      *
      * @This program is free software; you can redistribute it and/or modify it
      * under the terms of the GNU Lesser General Public License as published by the

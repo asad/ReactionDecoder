@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2003-2026 Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>.
+ * Copyright (C) 2003-2026 Syed Asad Rahman <info@bioinceptionlabs.com>.
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -27,7 +27,7 @@ package com.bioinceptionlabs.reactionblast.mapping;
  * MIXTURE Model, <lI>3: ASSIMILATION Model <lI>4: MIN MIXTURE Model </OL>
  *
  * @contact Syed Asad Rahman, BioInception.
- * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
+ * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public enum IMappingAlgorithm {
 
