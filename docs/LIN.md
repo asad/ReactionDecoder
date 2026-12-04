@@ -50,6 +50,8 @@ Both all-reaction agreement rates include the declined reaction in the denominat
 
 A reaction is heavy-atom balanced when the original reactant and product sides have the same atom counts by element, ignoring hydrogen. The cohort sizes include failed mappings.
 
+A complete one-to-one map requires balance. Each edition returned a valid partial map for all 836 unbalanced inputs. The total valid-map rate counts complete and partial maps across all 1,851 inputs.
+
 | RDT v4.1.0 metric | Balanced (1,015 reactions) | Unbalanced (836 reactions) |
 | --- | ---: | ---: |
 | Reactions with a valid map | 1,003 (98.82%) | 836 (100%) |

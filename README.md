@@ -95,23 +95,34 @@ For the USPTO-50K benchmark, pass `-Duspto.csv=/path/to/remapped_USPTO_50K.csv` 
 
 ### Lin Golden dataset
 
-Both editions were evaluated on the 1,851 original reactions from Lin et al. RDT scores the same predictions by original atom position and by symmetry-equivalent graph alignment. RDT Pro uses its own symmetry-aware scorer.
+Both editions were evaluated on the 1,851 original reactions from Lin et al. Of these, 1,015 have equal atom counts by element on both sides when hydrogen is ignored, and 836 are unbalanced. A complete map pairs every heavy atom and wildcard site on both sides.
 
 | | Open-source RDT v4.1.0 | Proprietary RDT Pro [\*](#rdt-pro) |
 | --- | --- | --- |
 | Access | [Local JAR and Java API](#quick-start) | [Web mapper][rdt-pro] |
-| Reactions with a valid map | 1,839 / 1,851 (99.35%) | 1,850 / 1,851 (99.95%) |
-| Reactions with a complete map | 944 / 1,851 (51.00%) | 1,014 / 1,851 (54.78%) |
-| Reference atom pairs matched at original positions | 75.61% | — |
-| Exact whole-map agreement at original positions | 23.50% | — |
-| Exact bond changes at original positions | 53.05% | — |
-| Symmetry-aware atom-pair recall on returned maps | — | 99.32% |
-| Symmetry-aware whole-map agreement across all reactions | 60.13% | — |
-| Symmetry-aware whole-map agreement on complete maps | 67.27% | 96.15% |
-| Symmetry-aware bond-change agreement across all reactions | 60.29% | 90.65% |
-| Symmetry-aware bond-change agreement on complete maps | 67.27% | 96.25% |
+| Complete maps on balanced inputs | 944 / 1,015 (93.00%) | 1,014 / 1,015 (99.90%) |
+| Valid partial maps on balanced inputs | 59 / 1,015 (5.81%) | 0 / 1,015 (0.00%) |
+| Valid partial maps on unbalanced inputs | 836 / 836 (100%) | 836 / 836 (100%) |
+| Total valid maps across all inputs | 1,839 / 1,851 (99.35%) | 1,850 / 1,851 (99.95%) |
 
-RDT Pro had 96.43% reference-core equivalence across all 1,851 reactions. Its all-reaction bond-change score uses the mapped core for partial maps.
+#### Agreement with the Lin reference
+
+RDT scores predictions at original atom positions and under symmetry-equivalent graph alignment. RDT Pro uses its own symmetry-aware scorer. Bond-change agreement counts reactions whose entire scored set of changes agrees with the reference. For partial maps, RDT excludes bonds with an unmapped endpoint, and RDT Pro scores the mapped core. Each complete-map row uses the subset returned by that edition. A dash marks an unreported result.
+
+| Measure | Open-source RDT v4.1.0 | Proprietary RDT Pro |
+| --- | ---: | ---: |
+| Symmetry-aware bond-change agreement on complete maps | 635 / 944 (67.27%) | 976 / 1,014 (96.25%) |
+| Reference-core equivalence across all inputs | — | 1,785 / 1,851 (96.43%) |
+| Individual reference bond correspondences matched on complete maps | — | 23,750 / 23,996 (98.97%) |
+| Symmetry-aware whole-map agreement on complete maps | 635 / 944 (67.27%) | 975 / 1,014 (96.15%) |
+| Symmetry-aware bond-change agreement on balanced inputs | 635 / 1,015 (62.56%) | 976 / 1,015 (96.16%) |
+| Symmetry-aware bond-change agreement on unbalanced inputs | 481 / 836 (57.54%) | 702 / 836 (83.97%) |
+| Symmetry-aware bond-change agreement across all inputs (including partial maps) | 1,116 / 1,851 (60.29%) | 1,678 / 1,851 (90.65%) |
+| Symmetry-aware whole-map agreement across all inputs | 1,113 / 1,851 (60.13%) | — |
+| Exact whole-map agreement at original positions | 435 / 1,851 (23.50%) | — |
+| Exact bond-change agreement at original positions | 982 / 1,851 (53.05%) | — |
+| Reference atom pairs matched at original positions | 31,240 / 41,320 (75.61%) | — |
+| Symmetry-aware atom-pair recall on returned maps | — | 41,025 / 41,305 (99.32%) |
 
 [Full results and reproduction commands](docs/LIN.md) · [Balanced and unbalanced results](docs/LIN.md#results-by-heavy-atom-balance)
 
