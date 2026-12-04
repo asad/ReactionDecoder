@@ -6,7 +6,7 @@ The RDF SHA-256 is `4e287d49b70791ec30acee6d12babc26a8b7d15bd5730a3a4464e78e43eb
 
 ## RDT v4.1.0
 
-Local run on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The scorer accepted 1,839 maps, rejected 11 and recorded one mapping error.
+Mapping run on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The scorer accepted 1,839 maps, rejected 11 and recorded one mapping error. Both scoring methods use the same predictions.
 
 | Metric | Result |
 | --- | ---: |
@@ -14,13 +14,28 @@ Local run on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The scorer accepted 1,839 ma
 | Reference atom pairs covered | 39,336 / 41,320 (95.20%) |
 | Reference atom pairs matched | 31,233 / 41,320 (75.59%) |
 | Exact atom mapping | 435 / 1,851 (23.50%) |
+| Symmetry-aware whole-map agreement | 1,113 / 1,851 (60.13%) |
 | Exact molecule correspondence | 1,534 / 1,851 (82.87%) |
 | Exact bond-change agreement | 981 / 1,851 (53.00%) |
+| Symmetry-aware bond-change agreement | 1,116 / 1,851 (60.29%) |
 | Exact reaction-centre agreement | 1,047 / 1,851 (56.56%) |
 
 The mapper receives each reaction with its reference atom labels removed. The scorer uses component and atom positions in the original structures. It compares bond formations, cleavages and order changes after translating product atom positions through each map. The bond-change score excludes bonds with an unmapped endpoint.
 
-A valid mapping is a non-empty, one-to-one correspondence between atoms of the same element. A partial mapping can pass this check. Exact atom mapping requires the same set of atom pairs. Symmetry-equivalent assignments can differ in the positional scores. Reaction-level rates use all 1,851 reactions as the denominator. Atom-pair rates use all reference pairs.
+A valid mapping is a non-empty, one-to-one correspondence between atoms of the same element. A partial mapping can pass this check. Exact atom mapping requires the same set of atom pairs. The symmetry-aware score requires one consistent graph alignment for the entire map or bond-change set. It preserves the structures as recorded, including element, isotope, charge, aromatic bond type, tetrahedral stereo and double-bond stereo. Query constraints and other stereo sites retain their recorded positions. Reaction-level rates use all 1,851 reactions as the denominator. Atom-pair rates use all reference pairs.
+
+## Proprietary RDT Pro v6.11.0
+
+RDT Pro evaluated all 1,851 reactions with its symmetry-aware scorer. It returned 1,014 complete maps and 836 partial maps and declined one reaction. A complete map covers all heavy atoms and wildcard sites in the evaluated reaction. Hydrogen labels are optional.
+
+| Metric | Result |
+| --- | ---: |
+| Reactions with a valid map | 1,850 / 1,851 (99.95%) |
+| Reference atom-pair recall on returned maps | 41,025 / 41,305 (99.32%) |
+| Reference bond correspondences matched on complete maps | 23,750 / 23,996 (98.97%) |
+| Symmetry-aware whole-map agreement on complete maps | 975 / 1,014 (96.15%) |
+| Exact symmetry-aware bond-change agreement on complete maps | 976 / 1,014 (96.25%) |
+| Conserved-core agreement on partial maps | 794 / 836 (94.98%) |
 
 ## Published benchmarks
 
@@ -68,7 +83,7 @@ done
 
 ## Score another mapper
 
-Export UTF-8 TSV with the columns `case_id`, `status` and `atom_pairs`. Use `GOLDEN_1` through `GOLDEN_1851` in RDF order. The status is `mapped`, `no-map` or `error`. Mapped rows contain semicolon-separated pairs such as `R:0:0=P:0:1;R:0:1=P:0:0`. Component and atom positions are zero-based within each reaction side. Use an empty third column when a case has no mapping.
+Export UTF-8 TSV with the columns `case_id`, `status` and `atom_pairs`. Use `GOLDEN_1` through `GOLDEN_1851` in RDF order. The status is `mapped`, `no-map`, `error` or `invalid-map`. Mapped rows contain semicolon-separated pairs such as `R:0:0=P:0:1;R:0:1=P:0:0`. Component and atom positions are zero-based within each reaction side. Use an empty third column when a case has no valid mapping.
 
 ```sh
 mvn -P benchmarks '-Dtest=GoldenDatasetBenchmarkTest#benchmarkGoldenDataset' \

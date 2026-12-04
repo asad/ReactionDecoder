@@ -49,8 +49,8 @@ import static org.junit.Assert.assertTrue;
  * Molecular Informatics 41(4):e2100138, 2022.
  * DOI: 10.1002/minf.202100138
  *
- * Compares atom correspondences and exact bond changes against the reference
- * using the original structures for all results.
+ * Compares atom correspondences and bond changes on the original structures,
+ * both by input position and up to symmetry.
  *
  * @author Syed Asad Rahman
  */
@@ -91,7 +91,8 @@ public class GoldenDatasetBenchmarkTest {
             if (writer != null) {
                 writer.write("case_id\tstatus\tatom_pairs\treference_atoms\tcovered_reference_atoms"
                         + "\tmatched_reference_atoms\treference_changes\tpredicted_changes\tatom_exact"
-                        + "\tmolecule_exact\tbond_changes_exact\treaction_centre_exact\tdetail\n");
+                        + "\tmolecule_exact\tbond_changes_exact\treaction_centre_exact\tdetail"
+                        + "\tatom_symmetry_equivalent\tbond_changes_symmetry_equivalent\n");
             }
             for (int i = start; i < limit; i++) {
                 String caseId = "GOLDEN_" + (i + 1);
@@ -131,8 +132,12 @@ public class GoldenDatasetBenchmarkTest {
         System.out.println("Outcomes: " + outcomes);
         printMetric("Mapping success", successful, total);
         printMetric("Exact atom mapping", results.stream().filter(CaseResult::atomExact).count(), total);
+        printMetric("Symmetry-aware whole-map agreement",
+                results.stream().filter(result -> result.symmetry().atomMapping()).count(), total);
         printMetric("Exact molecule correspondence", results.stream().filter(CaseResult::moleculeExact).count(), total);
         printMetric("Exact bond-change agreement", results.stream().filter(CaseResult::bondChangesExact).count(), total);
+        printMetric("Symmetry-aware bond-change agreement",
+                results.stream().filter(result -> result.symmetry().bondChanges()).count(), total);
         printMetric("Exact reaction-centre agreement", results.stream().filter(CaseResult::reactionCentreExact).count(), total);
         printMetric("Reference atom coverage", coveredAtoms, referenceAtoms);
         printMetric("Reference atom matches", matchedAtoms, referenceAtoms);
@@ -151,7 +156,7 @@ public class GoldenDatasetBenchmarkTest {
     }
 
     private CaseResult scoreCase(String caseId, GoldReaction gold, Map<String, ExternalMapping> externalMappings,
-            LegacyDiagnostics diagnostics) {
+            LegacyDiagnostics diagnostics) throws CloneNotSupportedException {
         IReaction original = parseRXNBlock(gold.rxnBlock);
         if (original == null) {
             return CaseResult.failed(caseId, "parse-error", 0, "Could not parse the reference reaction");
@@ -167,8 +172,8 @@ public class GoldenDatasetBenchmarkTest {
             return CaseResult.failed(caseId, "reference-error", referenceMap.size(), "Invalid reference atom mapping");
         }
 
+        Map<String, String> prediction;
         try {
-            Map<String, String> prediction;
             if (externalMappings != null) {
                 ExternalMapping candidate = externalMappings.get(caseId);
                 if (candidate == null) {
@@ -199,30 +204,32 @@ public class GoldenDatasetBenchmarkTest {
             if (!isValidMapping(original, prediction)) {
                 return CaseResult.failed(caseId, "invalid-map", referenceMap.size(), "Invalid candidate atom mapping");
             }
-
-            int covered = 0;
-            int matched = 0;
-            for (Map.Entry<String, String> pair : referenceMap.entrySet()) {
-                String target = prediction.get(pair.getKey());
-                if (target != null) {
-                    covered++;
-                    if (target.equals(pair.getValue())) {
-                        matched++;
-                    }
-                }
-            }
-            Set<BondChange> referenceChanges = extractBondChanges(original, referenceMap);
-            Set<BondChange> predictedChanges = extractBondChanges(original, prediction);
-            return new CaseResult(caseId, "mapped", prediction, referenceMap.size(), covered, matched,
-                    referenceChanges, predictedChanges, prediction.equals(referenceMap),
-                    extractMolMapPairs(prediction).equals(extractMolMapPairs(referenceMap)),
-                    predictedChanges.equals(referenceChanges),
-                    reactionCentre(predictedChanges).equals(reactionCentre(referenceChanges)), "");
         } catch (IllegalArgumentException e) {
             return CaseResult.failed(caseId, "invalid-map", referenceMap.size(), e.getMessage());
         } catch (Exception e) {
             return CaseResult.failed(caseId, "error", referenceMap.size(), e.getClass().getSimpleName());
         }
+
+        int covered = 0;
+        int matched = 0;
+        for (Map.Entry<String, String> pair : referenceMap.entrySet()) {
+            String target = prediction.get(pair.getKey());
+            if (target != null) {
+                covered++;
+                if (target.equals(pair.getValue())) {
+                    matched++;
+                }
+            }
+        }
+        Set<BondChange> referenceChanges = extractBondChanges(original, referenceMap);
+        Set<BondChange> predictedChanges = extractBondChanges(original, prediction);
+        GoldenSymmetryScorer.Result symmetry = GoldenSymmetryScorer.compare(
+                original, referenceMap, prediction, referenceChanges, predictedChanges);
+        return new CaseResult(caseId, "mapped", prediction, referenceMap.size(), covered, matched,
+                referenceChanges, predictedChanges, prediction.equals(referenceMap),
+                extractMolMapPairs(prediction).equals(extractMolMapPairs(referenceMap)),
+                predictedChanges.equals(referenceChanges),
+                reactionCentre(predictedChanges).equals(reactionCentre(referenceChanges)), "", symmetry);
     }
 
     private static void printMetric(String metric, long numerator, int denominator) {
@@ -232,6 +239,7 @@ public class GoldenDatasetBenchmarkTest {
 
     private static Map<String, ExternalMapping> readExternalMappings(Path path) throws IOException {
         Map<String, ExternalMapping> results = new HashMap<>();
+        Set<String> statuses = Set.of("mapped", "no-map", "error", "invalid-map");
         try (BufferedReader reader = Files.newBufferedReader(path)) {
             if (!"case_id\tstatus\tatom_pairs".equals(reader.readLine())) {
                 throw new IOException("Expected TSV columns case_id, status and atom_pairs");
@@ -242,7 +250,7 @@ public class GoldenDatasetBenchmarkTest {
                 lineNumber++;
                 String[] columns = line.split("\t", -1);
                 if (columns.length != 3 || !columns[0].matches("GOLDEN_[1-9][0-9]*")
-                        || !Set.of("mapped", "no-map", "error").contains(columns[1])
+                        || !statuses.contains(columns[1])
                         || columns[1].equals("mapped") == columns[2].isEmpty()) {
                     throw new IOException("Invalid external mapping at TSV line " + lineNumber);
                 }
@@ -271,11 +279,11 @@ public class GoldenDatasetBenchmarkTest {
     private record CaseResult(String caseId, String status, Map<String, String> atomPairs, int referenceAtoms,
             int coveredReferenceAtoms, int matchedReferenceAtoms, Set<BondChange> referenceChanges,
             Set<BondChange> predictedChanges, boolean atomExact, boolean moleculeExact,
-            boolean bondChangesExact, boolean reactionCentreExact, String detail) {
+            boolean bondChangesExact, boolean reactionCentreExact, String detail, GoldenSymmetryScorer.Result symmetry) {
 
         private static CaseResult failed(String caseId, String status, int referenceAtoms, String detail) {
             return new CaseResult(caseId, status, Map.of(), referenceAtoms, 0, 0, Set.of(), Set.of(),
-                    false, false, false, false, detail);
+                    false, false, false, false, detail, new GoldenSymmetryScorer.Result(false, false));
         }
 
         private String toTsv() {
@@ -287,7 +295,8 @@ public class GoldenDatasetBenchmarkTest {
                     status.equals("mapped") ? Integer.toString(predictedChanges.size()) : "",
                     Boolean.toString(atomExact), Boolean.toString(moleculeExact),
                     Boolean.toString(bondChangesExact), Boolean.toString(reactionCentreExact),
-                    detail == null ? "" : detail.replaceAll("[\\t\\r\\n]", " "));
+                    detail == null ? "" : detail.replaceAll("[\\t\\r\\n]", " "),
+                    Boolean.toString(symmetry.atomMapping()), Boolean.toString(symmetry.bondChanges()));
         }
     }
 
@@ -617,7 +626,7 @@ public class GoldenDatasetBenchmarkTest {
         }
     }
 
-    private static String getBenchmarkAtomId(IAtom atom) {
+    static String getBenchmarkAtomId(IAtom atom) {
         Object atomId = atom.getProperty(BENCHMARK_ATOM_ID);
         return atomId != null ? atomId.toString() : null;
     }

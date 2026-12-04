@@ -95,16 +95,20 @@ For the USPTO-50K benchmark, pass `-Duspto.csv=/path/to/remapped_USPTO_50K.csv` 
 
 ### Lin Golden dataset
 
-RDT v4.1.0 was evaluated on the 1,851 original reactions from Lin et al. The scorer checks atom positions within the original structures.
+Both editions were evaluated on the 1,851 original reactions from Lin et al. RDT scores the same predictions by original atom position and by symmetry-equivalent graph alignment. RDT Pro uses its own symmetry-aware scorer.
 
-| Metric | Open-source RDT v4.1.0 [\*](#rdt-pro) |
-| --- | ---: |
-| Reactions with a valid map | 1,839 / 1,851 (99.35%) |
-| Reference atom pairs matched | 31,233 / 41,320 (75.59%) |
-| Exact atom mapping | 435 / 1,851 (23.50%) |
-| Exact bond-change agreement | 981 / 1,851 (53.00%) |
+| | Open-source RDT v4.1.0 | Proprietary RDT Pro v6.11.0 [\*](#rdt-pro) |
+| --- | --- | --- |
+| Access | [Local JAR and Java API](#quick-start) | Web mapper |
+| Reactions with a valid map | 1,839 / 1,851 (99.35%) | 1,850 / 1,851 (99.95%) |
+| Reference atom pairs matched at original positions | 75.59% | — |
+| Exact whole-map agreement at original positions | 23.50% | — |
+| Exact bond changes at original positions | 53.00% | — |
+| Symmetry-aware atom-pair recall on returned maps | — | 99.32% |
+| Symmetry-aware whole-map agreement | 60.13% of all reactions | 96.15% of complete maps |
+| Symmetry-aware bond-change agreement | 60.29% of all reactions | 96.25% of complete maps |
 
-[Full results and reproduction commands](docs/LIN.md)
+[Full results, scoring and reproduction commands](docs/LIN.md)
 
 <a name="rdt-pro"></a>
 
