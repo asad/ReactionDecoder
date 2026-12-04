@@ -97,9 +97,9 @@ For the USPTO-50K benchmark, pass `-Duspto.csv=/path/to/remapped_USPTO_50K.csv` 
 
 Both editions were evaluated on the 1,851 original reactions from Lin et al. RDT scores the same predictions by original atom position and by symmetry-equivalent graph alignment. RDT Pro uses its own symmetry-aware scorer.
 
-| | Open-source RDT v4.1.0 | Proprietary RDT Pro v6.11.0 [\*](#rdt-pro) |
+| | Open-source RDT v4.1.0 | Proprietary RDT Pro [\*](#rdt-pro) |
 | --- | --- | --- |
-| Access | [Local JAR and Java API](#quick-start) | Web mapper |
+| Access | [Local JAR and Java API](#quick-start) | [Web mapper][rdt-pro] |
 | Reactions with a valid map | 1,839 / 1,851 (99.35%) | 1,850 / 1,851 (99.95%) |
 | Reference atom pairs matched at original positions | 75.59% | — |
 | Exact whole-map agreement at original positions | 23.50% | — |
@@ -112,7 +112,9 @@ Both editions were evaluated on the 1,851 original reactions from Lin et al. RDT
 
 <a name="rdt-pro"></a>
 
-\* Try one of your own reactions in the proprietary edition. [Open RDT Pro](https://tools.bioinceptionlabs.com/map)
+\* Try one of your own reactions in the proprietary edition. [Open RDT Pro][rdt-pro]
+
+[rdt-pro]: https://tools.bioinceptionlabs.com/map
 
 Other studies report results on Lin’s reactions for RXNMapper-v2, LocalMapper, GraphormerMapper and MAPPA. [RXNMapper-v2](https://doi.org/10.1039/d6dd00425c) · [LocalMapper and GraphormerMapper](https://doi.org/10.1038/s41467-024-46364-y) · [MAPPA, Table 4](https://arxiv.org/html/2611.25052v1#S5.T4)
 
