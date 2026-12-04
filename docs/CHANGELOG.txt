@@ -1,3 +1,13 @@
+RDT v4.1.0 (4 December 2026)
+---------------------------
+- Update to CDK 2.14.1 and SMSD 8.2.1. Requires Java 25.
+- Preserve bonds in unchanged components when their order changes and
+  recognise E/Z isomerisation in reactions with unchanged components.
+- Draw reactions with CDK, using shared colours for conserved fragments
+  and distinct colours for bond formation and cleavage.
+- Report exact and symmetry-aware Lin benchmark scores, with separate
+  results for balanced and unbalanced reactions.
+
 -----------------------
 Changes (24/03/2014)
 ----------------------
