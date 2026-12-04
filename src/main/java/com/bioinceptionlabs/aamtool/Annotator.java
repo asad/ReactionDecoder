@@ -20,9 +20,7 @@ package com.bioinceptionlabs.aamtool;
 
 
 import com.bioinceptionlabs.reactionblast.mechanism.MechanismHelpers;
-import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
 import static java.lang.System.out;
 import java.text.DecimalFormat;
@@ -30,12 +28,16 @@ import java.text.DecimalFormatSymbols;
 import java.text.NumberFormat;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import static java.util.logging.Level.SEVERE;
 import static org.openscience.cdk.CDKConstants.MAPPED;
 import org.openscience.cdk.exception.CDKException;
+import org.openscience.cdk.interfaces.IAtom;
+import org.openscience.cdk.interfaces.IAtomContainerSet;
+import org.openscience.cdk.interfaces.IMapping;
 import org.openscience.cdk.interfaces.IReaction;
 import org.openscience.cdk.smiles.SmiFlavor;
 import org.openscience.cdk.smiles.SmilesGenerator;
@@ -60,7 +62,6 @@ import com.bioinceptionlabs.reactionblast.tools.StandardizeReaction;
  */
 public class Annotator extends Helper {
 
-    static final String TAB = "\t";
     private static final ILoggingTool LOGGER
             = LoggingToolFactory.createLoggingTool(Annotator.class);
 
@@ -122,6 +123,9 @@ public class Annotator extends Helper {
     protected static ReactionMechanismTool getReactionMechanismTool(IReaction cdkReaction,
             boolean reMap, boolean complexMappingFlag, boolean accept_no_change) throws Exception {
         ReactionMechanismTool rmt;
+        if (!reMap && cdkReaction.getMappingCount() == 0) {
+            restoreInputMapping(cdkReaction);
+        }
         /*
          Check if the reaction is already mapped
          */
@@ -133,6 +137,41 @@ public class Annotator extends Helper {
         rmt = new ReactionMechanismTool(cdkReaction, reMap, true, false,
                 complexMappingFlag, accept_no_change, new StandardizeReaction());
         return rmt;
+    }
+
+    /**
+     * Build CDK mapping objects from the labels retained by the SMILES round trip.
+     */
+    private static void restoreInputMapping(IReaction reaction) {
+        Map<Integer, IAtom> reactants = labelledAtoms(reaction.getReactants());
+        Map<Integer, IAtom> products = labelledAtoms(reaction.getProducts());
+        if (reactants.size() != getAtomCount(reaction.getReactants())
+                || !products.keySet().containsAll(reactants.keySet())) {
+            return;
+        }
+        for (var entry : reactants.entrySet()) {
+            IAtom reactant = entry.getValue();
+            IAtom product = products.get(entry.getKey());
+            if (!Objects.equals(reactant.getSymbol(), product.getSymbol())
+                    || !Objects.equals(reactant.getMassNumber(), product.getMassNumber())) {
+                return;
+            }
+        }
+        reactants.forEach((label, atom) -> reaction.addMapping(reaction.getBuilder()
+                .newInstance(IMapping.class, atom, products.get(label))));
+    }
+
+    private static Map<Integer, IAtom> labelledAtoms(IAtomContainerSet molecules) {
+        Map<Integer, IAtom> atoms = new LinkedHashMap<>();
+        for (var molecule : molecules.atomContainers()) {
+            for (var atom : molecule.atoms()) {
+                int label = atom.getMapIdx();
+                if (label > 0 && atoms.putIfAbsent(label, atom) != null) {
+                    return Map.of();
+                }
+            }
+        }
+        return atoms;
     }
 
     /**
@@ -169,47 +208,6 @@ public class Annotator extends Helper {
             }
         }
         return true;
-    }
-
-    /**
-     *
-     * @param results
-     * @param jobID
-     * @throws IOException
-     */
-    private static void writeSimilarityMatrix(List<SimilarityResult> results, String jobID) throws IOException {
-        String rootPath = new File(".").getCanonicalPath();
-        File bcMatrix = new File(rootPath, jobID + "_Bond_Change" + ".mat");
-        File rcMatrix = new File(rootPath, jobID + "_Reaction_Centre" + ".mat");
-        File stMatrix = new File(rootPath, jobID + "_Structure_Similarity" + ".mat");
-
-        try (BufferedWriter bufferedWriterBC = new BufferedWriter(new FileWriter(bcMatrix))) {
-            bufferedWriterBC.newLine();
-            for (SimilarityResult s : results) {
-                String val = s.getSimilarityReactions().containsKey("BC")
-                        ? s.getSimilarityReactions().get("BC").toString() : "NA";
-                bufferedWriterBC.write("\"" + s.getQuery() + "\"" + TAB + "\"" + s.getTarget() + "\"" + TAB + val);
-                bufferedWriterBC.newLine();
-            }
-        }
-
-        try (BufferedWriter bufferedWriterRC = new BufferedWriter(new FileWriter(rcMatrix))) {
-            for (SimilarityResult s : results) {
-                String val = s.getSimilarityReactions().containsKey("RC")
-                        ? s.getSimilarityReactions().get("RC").toString() : "NA";
-                bufferedWriterRC.write("\"" + s.getQuery() + "\"" + TAB + "\"" + s.getTarget() + "\"" + TAB + val);
-                bufferedWriterRC.newLine();
-            }
-        }
-
-        try (BufferedWriter bufferedWriterST = new BufferedWriter(new FileWriter(stMatrix))) {
-            for (SimilarityResult s : results) {
-                String val = s.getSimilarityReactions().containsKey("ST")
-                        ? s.getSimilarityReactions().get("ST").toString() : "NA";
-                bufferedWriterST.write("\"" + s.getQuery() + "\"" + TAB + "\"" + s.getTarget() + "\"" + TAB + val);
-                bufferedWriterST.newLine();
-            }
-        }
     }
 
     private void printRPAIRPatternAsText(MappingSolution s, StringBuilder sb) throws CloneNotSupportedException {

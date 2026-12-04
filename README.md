@@ -1,81 +1,61 @@
 <p align="center">
-  <a href="https://github.com/asad/ReactionDecoder">
-    <img src="images/rdt-logo.svg" alt="Reaction Decoder Tool logo" width="360">
-  </a>
+  <img src="docs/images/rdt-logo.svg" alt="Reaction Decoder Tool logo" width="360">
 </p>
-<p align="center"><strong>Reaction Decoder Tool (RDT)</strong></p>
-<p align="center">Deterministic atom mapping, annotation, and reaction comparison.</p>
 
-Introduction
-============
+# Reaction Decoder Tool (RDT) v4.1.0
 
-`Reaction Decoder Tool (RDT) v4.0.0`
---------------------------------------
+RDT is an open-source tool for mapping reactant atoms to product atoms, identifying bond and stereochemistry changes, and comparing reaction fingerprints.
 
-**Toolkit-agnostic reaction mapping engine** with CDK adapter. Deterministic, no training data required.
+## Quick start
 
-### Golden Dataset Benchmark (Lin et al. 2022, 1,851 reactions)
+Build with JDK 25 and Maven. [Download a release](https://github.com/asad/ReactionDecoder/releases)
 
-All 1,851 reactions mapped with **100% success rate** and **zero errors**.
-
-| Tool | Chem-Equiv | Mol-Map Exact | Atom-Map Exact | Deterministic | Training |
-|------|-----------|---------------|----------------|---------------|----------|
-| **RDT v4.0.0** | **86.4%** | **82.3%** | 23.1% | **Yes** | None |
-| RXNMapper† | 83.74% | — | — | No | Unsupervised |
-| RDTool (published)† | 76.18% | — | — | Yes | None |
-| ChemAxon† | 70.45% | — | — | Yes | Proprietary |
-
-† Published figures from Lin et al. 2022 use chemically-equivalent scoring.
-
-**Key finding**: All 252 apparent chemistry mismatches (13.6%) are **unbalanced-reaction
-artifacts** — reactions where byproducts are omitted from the dataset, causing gold to
-count orphaned-reactant internal bonds as BREAK events. RDT correctly omits these
-(verified: 0 genuine mapping errors). On balanced reactions: **100% accuracy**.
-The 23.1% atom-index rate reflects symmetry-equivalent numbering, not chemistry errors.
-
-Detailed analysis: [`benchmark/report/golden-benchmark-report.md`](benchmark/report/golden-benchmark-report.md)
-| [PDF report](benchmark/report/golden-benchmark-report.pdf)
-| [Charts](benchmark/report/charts/)
-| [Reaction images](benchmark/report/images/)
-
-*Reference: Lin A et al. Molecular Informatics 41(4):e2100138, 2022. DOI: [10.1002/minf.202100138](https://doi.org/10.1002/minf.202100138)*
-
-`1. Atom Atom Mapping (AAM) Tool`
-
-`2. Reaction Annotator (Extract Bond Changes, Identify & Mark Reaction Centres)`
-
-`3. Reaction Comparator (Reaction Similarity based on the Bond Changes, Reaction Centres or Substructures)`
-
-Contact
-============
-Author: Dr. Syed Asad Rahman
-e-mail: asad.rahman@bioinceptionlabs.com
-
-Installation
-============
-
-`a)` You could [download the latest RDT](https://github.com/asad/ReactionDecoder/releases) release version from the github.
-
-`b)` Compile the core code using `maven`:
-
-```
-use pom.xml and mvn commands to build your project
-1) mvn clean compile                                  (compile only, no tests)
-2) mvn clean test                                     (fast regression suite only)
-3) mvn -P full-tests clean test                       (extended regression suites)
-4) mvn -P benchmarks clean test                       (benchmark suites only)
-5) mvn clean install -DskipTests=true                 (install, skip tests)
-6) mvn -P local clean install -DskipTests=true        (fat jar, skip tests)
-7) mvn -P local,full-tests clean install              (fat jar with extended tests)
+```sh
+mvn -P local package
+java -jar target/rdt-4.1.0-jar-with-dependencies.jar --help
 ```
 
-Default test runs are intentionally lightweight. They skip the exhaustive
-dataset sweeps and benchmark suites. Test image generation is also disabled by
-default; re-enable it with `-Drdt.generate.test.images=true` if you need PNG
-artifacts during test runs.
+Maven coordinates are `com.bioinceptionlabs:rdt:4.1.0`. This version uses CDK 2.14.1 and SMSD 8.2.1. [Build configuration](pom.xml)
 
-Simple Java API (Recommended)
-==============================
+## Command line
+
+Run these examples from the repository root. RDT writes reports to the working directory.
+
+### Map a reaction from SMILES
+
+```sh
+java -Djava.awt.headless=true -jar target/rdt-4.1.0-jar-with-dependencies.jar \
+  -j AAM -Q SMI -q 'CC(=O)O.OCC>>CC(=O)OCC.O' -f TEXT -g
+```
+
+### Draw bond changes from an existing atom map
+
+The example draws the acetylation of salicylic acid. Conserved fragments keep their colour. Peach marks bond cleavage, green marks bond formation, and atom labels use element colours.
+
+```sh
+reactants='[CH3:1][C:2](=[O:3])[O:4][C:5](=[O:6])[CH3:7].[OH:8][c:9]1[cH:10][cH:11][cH:12][cH:13][c:14]1[C:15](=[O:16])[OH:17]'
+products='[CH3:7][C:5](=[O:6])[O:8][c:9]1[cH:10][cH:11][cH:12][cH:13][c:14]1[C:15](=[O:16])[OH:17].[CH3:1][C:2](=[O:3])[OH:4]'
+java -Djava.awt.headless=true -jar target/rdt-4.1.0-jar-with-dependencies.jar \
+  -j ANNOTATE -Q SMI -q "$reactants>>$products" -u -f XML -g
+```
+
+![Acetylation of salicylic acid with shared fragment tints and coloured bond changes](docs/images/reaction-depiction.png)
+
+`-u` uses the supplied atom map. `-g` writes the depicted reaction to `ECBLAST_smiles_ANNONATE.png` next to the report.
+
+### Compare mapped RXN files
+
+```sh
+java -jar target/rdt-4.1.0-jar-with-dependencies.jar \
+  -j COMPARE -Q RXN -q docs/examples/ReactionDecoder_mapped.rxn \
+  -T RXN -t docs/examples/ReactionDecoder_mapped.rxn -u -f BOTH
+```
+
+Pass the second RXN file with `-t`. Omit `-u` to compute fresh mappings. Add `-g` to draw both reaction centres.
+
+## Java API
+
+Use `RDT.map` for reaction SMILES and `RDT.compare` for bond-change fingerprint similarity.
 
 ```java
 import com.bioinceptionlabs.reactionblast.api.RDT;
@@ -83,190 +63,69 @@ import com.bioinceptionlabs.reactionblast.api.ReactionResult;
 
 public class Example {
     public static void main(String[] args) {
-        // One-line reaction mapping — no CDK knowledge needed
         ReactionResult result = RDT.map("CC(=O)O.OCC>>CC(=O)OCC.O");
 
-        System.out.println("Mapped: " + result.getMappedSmiles());
-        System.out.println("Bond changes: " + result.getTotalBondChanges());
-        System.out.println("Formed/cleaved: " + result.getFormedCleavedBonds());
-        System.out.println("Order changes: " + result.getOrderChangedBonds());
+        System.out.println(result.getMappedSmiles());
+        System.out.println(result.getTotalBondChanges());
+        System.out.println(result.getFormedCleavedBonds());
+        System.out.println(result.getOrderChangedBonds());
     }
 }
 ```
 
-Advanced Java API (CDK)
-========================
+Use `ReactionMechanismTool` to control mapping options or inspect the selected solution. It accepts CDK's `IReaction` and RDT's `ReactionGraph` interface. [Mapping API](src/main/java/com/bioinceptionlabs/reactionblast/mechanism/ReactionMechanismTool.java) · [Reaction graph](src/main/java/com/bioinceptionlabs/reactionblast/model/ReactionGraph.java) · [CDK adapter](src/main/java/com/bioinceptionlabs/reactionblast/cdk/CDKToolkit.java)
 
-For users who need CDK-level control:
+### Migrating from earlier releases
 
-```java
-import org.openscience.cdk.interfaces.IReaction;
-import org.openscience.cdk.silent.SilentChemObjectBuilder;
-import org.openscience.cdk.smiles.SmilesParser;
-import com.bioinceptionlabs.reactionblast.mechanism.ReactionMechanismTool;
-import com.bioinceptionlabs.reactionblast.tools.StandardizeReaction;
+Update imports from `uk.ac.ebi` to `com.bioinceptionlabs` for the `aamtool` and `reactionblast` packages.
 
-public class AdvancedExample {
-    public static void main(String[] args) throws Exception {
-        SmilesParser sp = new SmilesParser(SilentChemObjectBuilder.getInstance());
-        IReaction rxn = sp.parseReactionSmiles("CC(=O)C=C.CC=CC=C>>CC1CC(CC=C1)C(C)=O");
-        rxn.setID("DielsAlder");
+`Substructure.getLastSearchResult()` now returns `Substructure.SubstructureResult`.
 
-        ReactionMechanismTool rmt = new ReactionMechanismTool(
-                rxn, true, true, false, true, false, new StandardizeReaction());
+## Tests and benchmarks
 
-        System.out.println("Algorithm: " + rmt.getSelectedSolution().getAlgorithmID());
-    }
-}
-```
+| Command | Runs |
+| --- | --- |
+| `mvn test` | Fast regression tests |
+| `mvn -P full-tests test` | Fast and extended regression tests |
+| `mvn -P benchmarks test` | Benchmarks |
 
-Toolkit-Agnostic Graph Model API
-==================================
+To generate PNGs during tests, pass `-Drdt.generate.test.images=true`.
 
-For users who want to swap CDK with RDKit/OpenBabel:
+For the USPTO-50K benchmark, pass `-Duspto.csv=/path/to/remapped_USPTO_50K.csv` if the CSV is outside `test_data/`.
 
-```java
-import com.bioinceptionlabs.reactionblast.model.*;
-import com.bioinceptionlabs.reactionblast.cdk.CDKToolkit;
+### Lin Golden dataset
 
-// Register toolkit once at startup
-ChemToolkit.register(new CDKToolkit());
+RDT v4.1.0 was evaluated on the 1,851 original reactions from Lin et al. The scorer checks atom positions within the original structures.
 
-// Parse and map using toolkit-agnostic types
-ReactionGraph rxn = ChemToolkit.get().parseReactionSmiles("CC>>CC");
-// ... pass to ReactionMechanismTool(rxn, true, true)
-```
+| Metric | Open-source RDT v4.1.0 [\*](#rdt-pro) |
+| --- | ---: |
+| Reactions with a valid map | 1,839 / 1,851 (99.35%) |
+| Reference atom pairs matched | 31,233 / 41,320 (75.59%) |
+| Exact atom mapping | 435 / 1,851 (23.50%) |
+| Exact bond-change agreement | 981 / 1,851 (53.00%) |
 
+[Full results and reproduction commands](docs/LIN.md)
 
-Migrating from v2.x
-====================
+<a name="rdt-pro"></a>
 
-The package namespace has changed from `uk.ac.ebi` to `com.bioinceptionlabs` in v3.0.0.
+\* Try one of your own reactions in the proprietary edition. [Open RDT Pro](https://tools.bioinceptionlabs.com/map)
 
-**Maven dependency**
+Other studies report results on Lin’s reactions for RXNMapper-v2, LocalMapper, GraphormerMapper and MAPPA. [RXNMapper-v2](https://doi.org/10.1039/d6dd00425c) · [LocalMapper and GraphormerMapper](https://doi.org/10.1038/s41467-024-46364-y) · [MAPPA, Table 4](https://arxiv.org/html/2611.25052v1#S5.T4)
 
-```xml
-<!-- Old (v2.x) -->
-<groupId>uk.ac.ebi.rdt</groupId>
+## Documentation
 
-<!-- New (v4.0.0+) -->
-<groupId>com.bioinceptionlabs</groupId>
-```
+[Mapping algorithm](docs/ALGORITHM.md) · [Example files](docs/examples) · [Change history](docs/CHANGELOG.txt)
 
-**Import changes**
+## Licence and citations
 
-Replace imports in your code:
+RDT is released under the GNU Lesser General Public License v3.0. Copyright belongs to Syed Asad Rahman and BioInception. [Licence](LICENSE)
 
-| Old (v2.x) | New (v3.0.0) |
-|-------------|--------------|
-| `uk.ac.ebi.aamtool.*` | `com.bioinceptionlabs.aamtool.*` |
-| `uk.ac.ebi.reactionblast.*` | `com.bioinceptionlabs.reactionblast.*` |
-| `uk.ac.ebi.centres.*` | `com.bioinceptionlabs.centres.*` |
+- For RDT, cite Rahman et al., *Reaction Decoder Tool (RDT): Extracting Features from Chemical Reactions*, Bioinformatics (2016). [DOI](https://doi.org/10.1093/bioinformatics/btw096)
+- For EC-BLAST, cite Rahman et al., *EC-BLAST: a tool to automatically search and compare enzyme reactions*, Nature Methods (2014). [DOI](https://doi.org/10.1038/nmeth.2803)
+- For the SMSD Pro mapping engine, cite Rahman, *SMSD Pro: Coverage-Driven, Tautomer-Aware Maximum Common Substructure Search*, ChemRxiv (2025). [DOI](https://doi.org/10.26434/chemrxiv.15001534)
+- For the original SMSD toolkit, cite Rahman et al., *Small Molecule Subgraph Detector (SMSD) toolkit*, Journal of Cheminformatics (2009). [DOI](https://doi.org/10.1186/1758-2946-1-1)
+- For the golden dataset, cite Lin et al., Molecular Informatics (2022). [DOI](https://doi.org/10.1002/minf.202100138)
 
-A simple find-and-replace of `uk.ac.ebi` with `com.bioinceptionlabs` in your import statements is sufficient. The API itself is unchanged.
+Related work on R-matrix canonicalisation and R-strings is described in M. Leber's dissertation, *Kodierung enzymatischer Reaktionen*, University of Cologne (2008).
 
-
-License
-=======
-
-`RDT` is released under the [GNU Lesser General Public License (LGPL) version 3.0](https://www.gnu.org/licenses/lgpl-3.0.en.html).
-
-```
-Author: Syed Asad Rahman
-e-mail: asad.rahman@bioinceptionlabs.com
-BioInception
-
-Note: The copyright of this software belongs to the author
-and BioInception.
-```
-
-Performance
-===========
-
-| Metric | Value |
-|--------|-------|
-| Mapping speed | 3.4 reactions/sec (USPTO 50K) |
-| RXN coverage | 598/599 (99.8%) |
-| Test suite | 164 tests, 100% pass |
-| Test time | ~120s (4x faster than v2.x) |
-| Codebase | 68 files (reduced from 345) |
-| Dependencies | SMSD 6.9.0, CDK 2.12 (lightweight) |
-| Deterministic | Yes (no ML training needed) |
-
-How to Cite RDT?
-================
-
-**Primary citation:**
-
-`SA Rahman, G Torrance, L Baldacci, SM Cuesta, F Fenninger, N Gopal, S Choudhary, JW May, GL Holliday, C Steinbeck and JM Thornton: Reaction Decoder Tool (RDT): Extracting Features from Chemical Reactions, Bioinformatics (2016)`
-
-[doi: 10.1093/bioinformatics/btw096](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4920114/)
-
-**EC-BLAST citation:**
-
-`SA Rahman, S Cuesta, N Furnham, GL Holliday and JM Thornton: EC-BLAST: a tool to automatically search and compare enzyme reactions, Nature Methods (2014)`
-
-[doi: 10.1038/nmeth.2803](https://www.nature.com/articles/nmeth.2803)
-
-**SMSD Pro citation (MCS engine):**
-
-`SA Rahman: SMSD Pro: Coverage-Driven, Tautomer-Aware Maximum Common Substructure Search, ChemRxiv (2025)`
-
-[doi: 10.26434/chemrxiv.15001534](https://doi.org/10.26434/chemrxiv.15001534)
-
-**SMSD toolkit citation:**
-
-`SA Rahman, M Bashton, GL Holliday, R Schrader, JM Thornton: Small Molecule Subgraph Detector (SMSD) toolkit, Journal of Cheminformatics 1:12 (2009)`
-
-[doi: 10.1186/1758-2946-1-12](https://doi.org/10.1186/1758-2946-1-12)
-
-**Related work:**
-
-`M Leber: Kodierung enzymatischer Reaktionen (Encoding Enzymatic Reactions), Dissertation, University of Cologne (2008)` - R-matrix canonicalization and R-strings for reaction comparison
-
-
-Sub-commands
-===========
-
-
-`Perform AAM`
--------------
-
-`AAM using SMILES`
-
-  ```
-  java -jar rdt-3.9.0-jar-with-dependencies.jar -Q SMI -q "CC(O)CC(=O)OC(C)CC(O)=O.O[H]>>[H]OC(=O)CC(C)O.CC(O)CC(O)=O" -g -c -j AAM -f TEXT
-  ```
-
-`Perform AAM` for Transporters
--------------
-
-`AAM using SMILES` (accept mapping with no bond changes -b)
-
-  ```
-  java -jar rdt-3.9.0-jar-with-dependencies.jar -Q SMI -q "O=C(O)C(N)CC(=O)N.O=C(O)C(N)CS>>C(N)(CC(=O)N)C(=O)O.O=C(O)C(N)CS" -b -g -c -j AAM -f TEXT
-  ```
-
-`Annotate Reaction using SMILES`
----------------------------------
-
-  ```
-  java -jar rdt-3.9.0-jar-with-dependencies.jar -Q SMI -q "CC(O)CC(=O)OC(C)CC(O)=O.O[H]>>[H]OC(=O)CC(C)O.CC(O)CC(O)=O" -g -c -j ANNOTATE -f XML
-  ```
-
-
-`Compare Reactions`
---------------------
-
-`Compare Reactions using SMILES with precomputed AAM mappings`
-
-  ```
-  java -jar rdt-3.9.0-jar-with-dependencies.jar -Q RXN -q example/ReactionDecoder_mapped.rxn  -T RXN -t example/ReactionDecoder_mapped.rxn -j COMPARE -f BOTH -u
-  ```
-
-
-`Compare Reactions using RXN files`
-
-  ```
-  java -jar rdt-3.9.0-jar-with-dependencies.jar -Q RXN -q example/ReactionDecoder_mapped.rxn  -T RXN -t example/ReactionDecoder_mapped.rxn -j COMPARE -f BOTH
-  ```
+Contact [Syed Asad Rahman](mailto:asad.rahman@bioinceptionlabs.com).

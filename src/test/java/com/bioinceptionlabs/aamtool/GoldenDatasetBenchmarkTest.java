@@ -4,26 +4,34 @@
 package com.bioinceptionlabs.aamtool;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.StringReader;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
+import org.openscience.cdk.CDKConstants;
 import org.openscience.cdk.Reaction;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.interfaces.IAtomContainerSet;
 import org.openscience.cdk.interfaces.IBond;
 import org.openscience.cdk.interfaces.IReaction;
-import com.bioinceptionlabs.reactionblast.fingerprints.IPatternFingerprinter;
 import com.bioinceptionlabs.reactionblast.mechanism.MappingSolution;
 import com.bioinceptionlabs.reactionblast.mechanism.ReactionMechanismTool;
 import com.bioinceptionlabs.reactionblast.mapping.MappingDiagnostics;
@@ -41,13 +49,8 @@ import static org.junit.Assert.assertTrue;
  * Molecular Informatics 41(4):e2100138, 2022.
  * DOI: 10.1002/minf.202100138
  *
- * Combined metrics framework for fair comparison across tools:
- * - Mapping success (tool doesn't crash)
- * - Exact atom-map match (every atom maps to same position as reference)
- * - Atom-level accuracy (% of individual atoms correctly mapped)
- * - Bond-change accuracy (same formed/broken bonds as reference)
- * - Quality score (coverage + parsimony + locality)
- * - Equivalent match (different but equally valid mapping)
+ * Compares atom correspondences and exact bond changes against the reference
+ * using the original structures for all results.
  *
  * @author Syed Asad Rahman
  */
@@ -67,301 +70,242 @@ public class GoldenDatasetBenchmarkTest {
         URL rdfUrl = getClass().getClassLoader().getResource(GOLDEN_RDF);
         if (rdfUrl == null) {
             System.out.println("SKIP: Golden dataset not found at " + GOLDEN_RDF);
-            System.out.println("Place golden_dataset.rdf in src/test/resources/benchmark/");
             return;
         }
 
+        String externalMappingsFile = System.getProperty("golden.externalMappings");
+        Map<String, ExternalMapping> externalMappings = externalMappingsFile == null
+                ? null : readExternalMappings(Path.of(externalMappingsFile));
+        String resultsFile = System.getProperty("golden.results");
         List<GoldReaction> goldReactions = parseRDF(rdfUrl);
-        System.out.println("Loaded " + goldReactions.size() + " reactions from golden dataset");
-
         int start = Math.min(SKIP_REACTIONS, goldReactions.size());
         int limit = MAX_REACTIONS > 0 ? Math.min(start + MAX_REACTIONS, goldReactions.size())
                 : goldReactions.size();
+        System.out.println("Loaded " + goldReactions.size() + " reactions from golden dataset");
 
-        // Counters
-        int total = 0;
-        int success = 0;             // RDT produced a mapping
-        int molMapExact = 0;         // exact reactant-molecule -> product-molecule relations
-        int exactAtomMatch = 0;      // all atom mappings match gold standard exactly
-        int chemistryEquivalent = 0; // same bond changes as gold, regardless of numbering
-        int alternateValidMapping = 0; // chemically equivalent but different atom numbering
-        int trueChemistryMiss = 0;   // bond changes differ from gold
-        int ambiguousNoChange = 0;   // no-change reactions where numbering differs but chemistry is identical
-        int rdtBetter = 0;           // RDT finds fewer bond changes (more parsimonious)
-        int bondChangeMatch = 0;     // at least 1 bond change detected
-        int bondChangeExact = 0;     // exact same number of bond changes as gold
-        int bondChangeCountExact = 0; // exact same total number of bond changes
-        int bondChangeTypeExact = 0; // exact same FORM/BREAK/ORDER counts
-        int reactionCenterExact = 0; // exact same reaction-center atom set
-        int errors = 0;
-        int totalGoldAtoms = 0;
-        int correctAtoms = 0;
-        int totalGoldReactionCenterAtoms = 0;
-        int correctReactionCenterAtoms = 0;
-        int goldParseFail = 0;
-        double totalQualityScore = 0;
-        int qualityScored = 0;
+        List<CaseResult> results = new ArrayList<>();
+        LegacyDiagnostics diagnostics = new LegacyDiagnostics();
         int mismatchReports = 0;
-        int totalAlgorithmsExecuted = 0;
-        Map<Integer, Integer> algorithmsPerReaction = new HashMap<>();
-        Map<String, Integer> selectedAlgorithms = new HashMap<>();
-        long totalMappingPhaseMs = 0;
-        long totalEvaluationPhaseMs = 0;
-
-        long startTime = System.currentTimeMillis();
-
-        for (int i = start; i < limit; i++) {
-            GoldReaction gold = goldReactions.get(i);
-            total++;
-
-            try {
-                // Parse the RXN block twice — one for gold, one for RDT
-                IReaction goldRxn = parseRXNBlock(gold.rxnBlock);
-                IReaction rdtRxn = parseRXNBlock(gold.rxnBlock);
-                if (goldRxn == null || rdtRxn == null) {
-                    errors++;
-                    continue;
-                }
-
-                assignBenchmarkAtomIds(goldRxn);
-                assignBenchmarkAtomIds(rdtRxn);
-
-                // Extract gold atom maps before stripping
-                Map<String, String> goldMapByAtomId = extractMapByBenchmarkId(goldRxn);
-                totalGoldAtoms += goldMapByAtomId.size();
-                if (goldMapByAtomId.isEmpty()) {
-                    goldParseFail++;
-                }
-
-                // Extract gold bond changes from the mapped reaction
-                Set<String> goldBondChanges = extractBondChanges(goldRxn);
-                Map<String, Integer> goldBondChangeTypes = extractBondChangeTypeCounts(goldBondChanges);
-                Set<String> goldReactionCenter = extractReactionCenterAtoms(goldBondChanges);
-                Set<String> goldMolMapPairs = extractMolMapPairs(goldMapByAtomId);
-                totalGoldReactionCenterAtoms += goldReactionCenter.size();
-
-                // Strip atom maps for RDT input
-                stripAtomMaps(rdtRxn);
-                rdtRxn.setID("GOLDEN_" + (i + 1));
-
-                // Run RDT mapping
-                ReactionMechanismTool rmt = performAtomAtomMapping(rdtRxn, "GOLDEN_" + (i + 1));
-                MappingSolution solution = rmt.getSelectedSolution();
-                MappingDiagnostics.ReactionSnapshot snapshot = MappingDiagnostics.snapshot("GOLDEN_" + (i + 1));
-                int executedAlgorithms = snapshot.algorithms.size();
-                totalAlgorithmsExecuted += executedAlgorithms;
-                algorithmsPerReaction.merge(executedAlgorithms, 1, Integer::sum);
-                totalMappingPhaseMs += snapshot.mappingPhaseMillis;
-                totalEvaluationPhaseMs += snapshot.evaluationPhaseMillis;
-
-                    if (solution != null && solution.getBondChangeCalculator() != null) {
-                        success++;
-                        selectedAlgorithms.merge(solution.getAlgorithmID().name(), 1, Integer::sum);
-
-                        // --- Metric 1: Atom-level accuracy ---
-                        IReaction mappedRxn = solution.getReaction();
-                        int matched = 0;
-                        int goldAtomCount = goldMapByAtomId.size();
-                        boolean exactMapping = false;
-                        if (mappedRxn != null) {
-                            Map<String, String> rdtMapByAtomId = extractMapByBenchmarkId(mappedRxn);
-                            Set<String> rdtMolMapPairs = extractMolMapPairs(rdtMapByAtomId);
-                            for (Map.Entry<String, String> goldEntry : goldMapByAtomId.entrySet()) {
-                                String rdtProduct = rdtMapByAtomId.get(goldEntry.getKey());
-                                if (rdtProduct != null && rdtProduct.equals(goldEntry.getValue())) {
-                                    matched++;
-                                }
-                            }
-                            correctAtoms += matched;
-                            exactMapping = matched == goldMapByAtomId.size() && !goldMapByAtomId.isEmpty();
-                            if (rdtMolMapPairs.equals(goldMolMapPairs) && !goldMolMapPairs.isEmpty()) {
-                                molMapExact++;
-                            }
-                            if (exactMapping) {
-                                exactAtomMatch++;
-                            }
-                        }
-
-                        // --- Metric 2: Bond-change analysis ---
-                        Set<String> rdtBondChangesSet = mappedRxn != null
-                                ? extractBondChanges(mappedRxn) : new HashSet<>();
-                        IPatternFingerprinter formedCleaved = solution.getBondChangeCalculator()
-                                .getFormedCleavedWFingerprint();
-                        IPatternFingerprinter orderChanged = solution.getBondChangeCalculator()
-                                .getOrderChangesWFingerprint();
-                    int rdtBondChanges = rdtBondChangesSet.size();
-                    int goldBondChangeCount = goldBondChanges.size();
-                    boolean chemicallyEquivalent = rdtBondChangesSet.equals(goldBondChanges);
-                    Map<String, Integer> rdtBondChangeTypes = extractBondChangeTypeCounts(rdtBondChangesSet);
-                    Set<String> rdtReactionCenter = extractReactionCenterAtoms(rdtBondChangesSet);
-                    int matchedReactionCenterAtoms = 0;
-                    for (String atomId : goldReactionCenter) {
-                        if (rdtReactionCenter.contains(atomId)) {
-                            matchedReactionCenterAtoms++;
-                        }
-                    }
-                    correctReactionCenterAtoms += matchedReactionCenterAtoms;
-                    if (rdtReactionCenter.equals(goldReactionCenter)) {
-                        reactionCenterExact++;
-                    }
-
-                        if (rdtBondChanges > 0) {
-                            bondChangeMatch++;
-                        }
-                    if (rdtBondChanges == goldBondChangeCount) {
-                        bondChangeCountExact++;
-                    }
-                    if (rdtBondChangeTypes.equals(goldBondChangeTypes)) {
-                        bondChangeTypeExact++;
-                    }
-                    if (chemicallyEquivalent) {
-                        bondChangeExact++;
-                    }
-
-                        // --- Metric 3: Smarter mapping classification ---
-                    if (chemicallyEquivalent) {
-                        chemistryEquivalent++;
-                        if (!exactMapping) {
-                            alternateValidMapping++;
-                            if (rdtBondChanges == 0 && goldBondChangeCount == 0) {
-                                ambiguousNoChange++;
-                            }
-                        }
-                    } else {
-                        trueChemistryMiss++;
-                    }
-
-                    // --- Metric 4: RDT better (more parsimonious) ---
-                    if (rdtBondChanges > 0 && rdtBondChanges < goldBondChangeCount) {
-                        rdtBetter++;
-                    }
-
-                    // --- Metric 5: Quality score ---
-                    // Coverage: fraction of gold atoms mapped by RDT
-                    double coverage = goldMapByAtomId.isEmpty() ? 1.0
-                            : (double) correctAtoms / totalGoldAtoms; // running, not per-rxn
-                    // Parsimony: fewer bond changes = better (ratio gold/rdt, capped at 1)
-                    double parsimony = (rdtBondChanges == 0) ? 0
-                            : Math.min(1.0, (double) goldBondChangeCount / rdtBondChanges);
-                    // Simple quality = average of coverage indicator and parsimony
-                    double quality = (rdtBondChanges > 0 || goldBondChangeCount > 0)
-                            ? parsimony : 1.0;
-                    totalQualityScore += quality;
-                    qualityScored++;
-
-                    if (REPORT_MISMATCHES > 0
-                            && mismatchReports < REPORT_MISMATCHES
-                            && (!exactMapping || !chemicallyEquivalent)) {
-                        mismatchReports++;
-                        System.out.printf(
-                                "  Mismatch %d: GOLDEN_%d algo=%s atoms=%d/%d bondChanges=%d/%d exact=%s chemEq=%s%n",
-                                mismatchReports,
-                                i + 1,
-                                solution.getAlgorithmID(),
-                                matched,
-                                goldAtomCount,
-                                rdtBondChanges,
-                                goldBondChangeCount,
-                                exactMapping,
-                                chemicallyEquivalent);
-                        System.out.println("    direct=" + rdtBondChangesSet);
-                        System.out.println("    gold=" + goldBondChanges);
-                        System.out.println("    formed/cleaved=" + describeFingerprint(formedCleaved));
-                        System.out.println("    order=" + describeFingerprint(orderChanged));
-                    }
-                }
-            } catch (Exception e) {
-                errors++;
+        long startTime = System.nanoTime();
+        try (BufferedWriter writer = resultsFile == null ? null : Files.newBufferedWriter(Path.of(resultsFile))) {
+            if (writer != null) {
+                writer.write("case_id\tstatus\tatom_pairs\treference_atoms\tcovered_reference_atoms"
+                        + "\tmatched_reference_atoms\treference_changes\tpredicted_changes\tatom_exact"
+                        + "\tmolecule_exact\tbond_changes_exact\treaction_centre_exact\tdetail\n");
             }
-
-            if ((i + 1) % 500 == 0 || (i + 1) == limit) {
-                long elapsed = System.currentTimeMillis() - startTime;
-                double rate = (i + 1) * 1000.0 / elapsed;
-                System.out.printf("  Progress: %d/%d (%.1f rxn/sec, %d errors, %d mol-exact, %d atom-exact, %d alt-valid, %d chem-miss)%n",
-                        i + 1, limit, rate, errors, molMapExact, exactAtomMatch,
-                        alternateValidMapping, trueChemistryMiss);
+            for (int i = start; i < limit; i++) {
+                String caseId = "GOLDEN_" + (i + 1);
+                CaseResult result = scoreCase(caseId, goldReactions.get(i), externalMappings, diagnostics);
+                results.add(result);
+                if (writer != null) {
+                    writer.write(result.toTsv());
+                    writer.newLine();
+                    if (results.size() % 50 == 0) {
+                        writer.flush();
+                    }
+                }
+                if (mismatchReports < REPORT_MISMATCHES
+                        && (!result.atomExact() || !result.bondChangesExact())) {
+                    mismatchReports++;
+                    System.out.printf("  %s %s (atom exact=%s, bond changes exact=%s)%n",
+                            caseId, result.status(), result.atomExact(), result.bondChangesExact());
+                    System.out.println("    predicted changes=" + result.predictedChanges());
+                    System.out.println("    reference changes=" + result.referenceChanges());
+                }
+                if (results.size() % 100 == 0 || i + 1 == limit) {
+                    System.out.printf("  Progress: %d/%d%n", results.size(), limit - start);
+                }
             }
         }
 
-        long totalTime = System.currentTimeMillis() - startTime;
-        double rxnPerSec = total * 1000.0 / totalTime;
-        double atomAccuracy = totalGoldAtoms > 0 ? (100.0 * correctAtoms / totalGoldAtoms) : 0;
-        double reactionCenterAccuracy = totalGoldReactionCenterAtoms > 0
-                ? (100.0 * correctReactionCenterAtoms / totalGoldReactionCenterAtoms) : 0;
-        double avgQuality = qualityScored > 0 ? (100.0 * totalQualityScore / qualityScored) : 0;
-        double chemistryEquivalentPct = pct_d(chemistryEquivalent, total);
+        int total = results.size();
+        int successful = (int) results.stream().filter(result -> result.status().equals("mapped")).count();
+        int referenceAtoms = results.stream().mapToInt(CaseResult::referenceAtoms).sum();
+        int coveredAtoms = results.stream().mapToInt(CaseResult::coveredReferenceAtoms).sum();
+        int matchedAtoms = results.stream().mapToInt(CaseResult::matchedReferenceAtoms).sum();
+        Map<String, Integer> outcomes = new TreeMap<>();
+        results.forEach(result -> outcomes.merge(result.status(), 1, Integer::sum));
 
-        System.out.println();
-        System.out.println("=== Golden Dataset Benchmark Results (RDT v4.0.0) ===");
-        System.out.println("Total reactions:        " + total);
-        System.out.println();
-        System.out.println("--- Core Metrics ---");
-        System.out.println("Mapping success:        " + success + "/" + total
-                + " (" + pct(success, total) + "%)");
-        System.out.println("Mol-map exact:         " + molMapExact + "/" + total
-                + " (" + pct(molMapExact, total) + "%)");
-        System.out.println("Exact atom-map match:   " + exactAtomMatch + "/" + total
-                + " (" + pct(exactAtomMatch, total) + "%)");
-        System.out.println("Atom-level accuracy:    " + correctAtoms + "/" + totalGoldAtoms
-                + " (" + String.format("%.1f", atomAccuracy) + "%)");
-        System.out.println();
-        System.out.println("--- Bond-Change Metrics ---");
-        System.out.println("Bond-change found:      " + bondChangeMatch + "/" + total
-                + " (" + pct(bondChangeMatch, total) + "%)");
-        System.out.println("Bond-change exact:      " + bondChangeExact + "/" + total
-                + " (" + pct(bondChangeExact, total) + "%)");
-        System.out.println("Bond-change count:      " + bondChangeCountExact + "/" + total
-                + " (" + pct(bondChangeCountExact, total) + "%)");
-        System.out.println("Bond-change type:       " + bondChangeTypeExact + "/" + total
-                + " (" + pct(bondChangeTypeExact, total) + "%)");
-        System.out.println("Reaction-center exact:  " + reactionCenterExact + "/" + total
-                + " (" + pct(reactionCenterExact, total) + "%)");
-        System.out.println("Reaction-center atoms:  " + correctReactionCenterAtoms + "/"
-                + totalGoldReactionCenterAtoms
-                + " (" + String.format("%.1f", reactionCenterAccuracy) + "%)");
-        System.out.println();
-        System.out.println("--- Smarter Match Breakdown ---");
-        System.out.println("Chemically equivalent:  " + chemistryEquivalent + "/" + total
-                + " (" + String.format("%.1f", chemistryEquivalentPct) + "%)");
-        System.out.println("Alternate valid map:    " + alternateValidMapping + "/" + total
-                + " (" + pct(alternateValidMapping, total) + "%)");
-        System.out.println("True chemistry miss:    " + trueChemistryMiss + "/" + total
-                + " (" + pct(trueChemistryMiss, total) + "%)");
-        System.out.println("No-change ambiguous:    " + ambiguousNoChange + "/" + total
-                + " (" + pct(ambiguousNoChange, total) + "%)");
-        System.out.println();
-        System.out.println("--- Quality Metrics ---");
-        System.out.println("RDT more parsimonious:  " + rdtBetter + "/" + total
-                + " (" + pct(rdtBetter, total) + "%)");
-        System.out.println("Avg quality score:      " + String.format("%.1f", avgQuality) + "%");
-        System.out.println();
-        System.out.println("--- Diagnostics ---");
-        System.out.println("Gold parse failures:    " + goldParseFail);
-        System.out.println("Errors:                 " + errors);
-        System.out.println("Speed:                  " + String.format("%.1f", rxnPerSec) + " rxn/sec");
-        System.out.println("Total time:             " + (totalTime / 1000) + "s");
-        System.out.println("Avg algorithms/run:     " + String.format("%.2f",
-                total == 0 ? 0.0 : (double) totalAlgorithmsExecuted / total));
-        System.out.println("Algorithms/reaction:    " + formatDistribution(algorithmsPerReaction));
-        System.out.println("Selected algorithms:    " + formatDistribution(selectedAlgorithms));
-        System.out.println("Avg mapping phase:      " + String.format("%.1f ms",
-                total == 0 ? 0.0 : (double) totalMappingPhaseMs / total));
-        System.out.println("Avg evaluation phase:   " + String.format("%.1f ms",
-                total == 0 ? 0.0 : (double) totalEvaluationPhaseMs / total));
-        System.out.println();
-        System.out.println("=== Comparison with Published Results (Lin et al. 2022) ===");
-        System.out.println("Scoring: chemically-equivalent bond changes (fair comparison across all tools)");
-        System.out.println("| Tool               | Chem-Equiv  | Mol-Map   | Atom-Map  | Training | Deterministic |");
-        System.out.println("|--------------------|-------------|-----------|-----------|----------|---------------|");
-        System.out.println("| RXNMapper          | 83.74%†     | -         | -         | Unsup.   | No            |");
-        System.out.println("| RDTool (published) | 76.18%†     | -         | -         | None     | Yes           |");
-        System.out.println("| ChemAxon           | 70.45%†     | -         | -         | Propr.   | Yes           |");
-        System.out.printf("| RDT v4.0.0         | %.1f%%      | %.1f%%    | %.1f%%    | None     | Yes           |%n",
-                pct_d(chemistryEquivalent, total), pct_d(molMapExact, total),
-                pct_d(exactAtomMatch, total));
-        System.out.println("† Published figures from Lin et al. 2022 use chemically-equivalent scoring.");
+        System.out.println("=== Lin golden dataset results ===");
+        System.out.println("Total reactions: " + total);
+        System.out.println("Outcomes: " + outcomes);
+        printMetric("Mapping success", successful, total);
+        printMetric("Exact atom mapping", results.stream().filter(CaseResult::atomExact).count(), total);
+        printMetric("Exact molecule correspondence", results.stream().filter(CaseResult::moleculeExact).count(), total);
+        printMetric("Exact bond-change agreement", results.stream().filter(CaseResult::bondChangesExact).count(), total);
+        printMetric("Exact reaction-centre agreement", results.stream().filter(CaseResult::reactionCentreExact).count(), total);
+        printMetric("Reference atom coverage", coveredAtoms, referenceAtoms);
+        printMetric("Reference atom matches", matchedAtoms, referenceAtoms);
+        System.out.printf(Locale.ROOT, "Elapsed: %.3f s%n", (System.nanoTime() - startTime) / 1_000_000_000.0);
+        if (externalMappings == null) {
+            System.out.println("Algorithms per reaction: " + formatDistribution(diagnostics.algorithmsPerReaction));
+            System.out.println("Selected algorithms: " + formatDistribution(diagnostics.selectedAlgorithms));
+            if (total > 0) {
+                System.out.printf(Locale.ROOT, "Average mapping phase: %.1f ms%n",
+                        (double) diagnostics.mappingPhaseMs / total);
+                System.out.printf(Locale.ROOT, "Average evaluation phase: %.1f ms%n",
+                        (double) diagnostics.evaluationPhaseMs / total);
+            }
+            assertTrue("Mapping success rate should be > 70%", successful > total * 0.70);
+        }
+    }
 
-        assertTrue("Mapping success rate should be > 70%", success > total * 0.70);
+    private CaseResult scoreCase(String caseId, GoldReaction gold, Map<String, ExternalMapping> externalMappings,
+            LegacyDiagnostics diagnostics) {
+        IReaction original = parseRXNBlock(gold.rxnBlock);
+        if (original == null) {
+            return CaseResult.failed(caseId, "parse-error", 0, "Could not parse the reference reaction");
+        }
+        assignBenchmarkAtomIds(original);
+        Map<String, String> referenceMap;
+        try {
+            referenceMap = extractMapByBenchmarkId(original);
+        } catch (IllegalArgumentException e) {
+            return CaseResult.failed(caseId, "reference-error", 0, e.getMessage());
+        }
+        if (!isValidMapping(original, referenceMap)) {
+            return CaseResult.failed(caseId, "reference-error", referenceMap.size(), "Invalid reference atom mapping");
+        }
+
+        try {
+            Map<String, String> prediction;
+            if (externalMappings != null) {
+                ExternalMapping candidate = externalMappings.get(caseId);
+                if (candidate == null) {
+                    return CaseResult.failed(caseId, "missing-external", referenceMap.size(), "");
+                }
+                if (!candidate.status().equals("mapped")) {
+                    return CaseResult.failed(caseId, candidate.status(), referenceMap.size(), "");
+                }
+                prediction = candidate.atomPairs();
+            } else {
+                IReaction input = parseRXNBlock(gold.rxnBlock);
+                if (input == null) {
+                    return CaseResult.failed(caseId, "parse-error", referenceMap.size(), "Could not parse the mapper input");
+                }
+                assignBenchmarkAtomIds(input);
+                stripAtomMaps(input);
+                ReactionMechanismTool mapper = performAtomAtomMapping(input, caseId);
+                MappingSolution solution = mapper.getSelectedSolution();
+                diagnostics.record(caseId, solution);
+                if (solution == null || solution.getReaction() == null) {
+                    return CaseResult.failed(caseId, "no-map", referenceMap.size(), "");
+                }
+                prediction = extractMapByBenchmarkId(solution.getReaction());
+            }
+            if (prediction.isEmpty()) {
+                return CaseResult.failed(caseId, "no-map", referenceMap.size(), "");
+            }
+            if (!isValidMapping(original, prediction)) {
+                return CaseResult.failed(caseId, "invalid-map", referenceMap.size(), "Invalid candidate atom mapping");
+            }
+
+            int covered = 0;
+            int matched = 0;
+            for (Map.Entry<String, String> pair : referenceMap.entrySet()) {
+                String target = prediction.get(pair.getKey());
+                if (target != null) {
+                    covered++;
+                    if (target.equals(pair.getValue())) {
+                        matched++;
+                    }
+                }
+            }
+            Set<BondChange> referenceChanges = extractBondChanges(original, referenceMap);
+            Set<BondChange> predictedChanges = extractBondChanges(original, prediction);
+            return new CaseResult(caseId, "mapped", prediction, referenceMap.size(), covered, matched,
+                    referenceChanges, predictedChanges, prediction.equals(referenceMap),
+                    extractMolMapPairs(prediction).equals(extractMolMapPairs(referenceMap)),
+                    predictedChanges.equals(referenceChanges),
+                    reactionCentre(predictedChanges).equals(reactionCentre(referenceChanges)), "");
+        } catch (IllegalArgumentException e) {
+            return CaseResult.failed(caseId, "invalid-map", referenceMap.size(), e.getMessage());
+        } catch (Exception e) {
+            return CaseResult.failed(caseId, "error", referenceMap.size(), e.getClass().getSimpleName());
+        }
+    }
+
+    private static void printMetric(String metric, long numerator, int denominator) {
+        double percentage = denominator == 0 ? 0 : 100.0 * numerator / denominator;
+        System.out.printf(Locale.ROOT, "%s: %d/%d (%.1f%%)%n", metric, numerator, denominator, percentage);
+    }
+
+    private static Map<String, ExternalMapping> readExternalMappings(Path path) throws IOException {
+        Map<String, ExternalMapping> results = new HashMap<>();
+        try (BufferedReader reader = Files.newBufferedReader(path)) {
+            if (!"case_id\tstatus\tatom_pairs".equals(reader.readLine())) {
+                throw new IOException("Expected TSV columns case_id, status and atom_pairs");
+            }
+            String line;
+            int lineNumber = 1;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                String[] columns = line.split("\t", -1);
+                if (columns.length != 3 || !columns[0].matches("GOLDEN_[1-9][0-9]*")
+                        || !Set.of("mapped", "no-map", "error").contains(columns[1])
+                        || columns[1].equals("mapped") == columns[2].isEmpty()) {
+                    throw new IOException("Invalid external mapping at TSV line " + lineNumber);
+                }
+                Map<String, String> atomPairs = new HashMap<>();
+                if (!columns[2].isEmpty()) {
+                    for (String pair : columns[2].split(";", -1)) {
+                        String[] atoms = pair.split("=", -1);
+                        if (atoms.length != 2 || !atoms[0].matches("R:[0-9]+:[0-9]+")
+                                || !atoms[1].matches("P:[0-9]+:[0-9]+")
+                                || atomPairs.putIfAbsent(atoms[0], atoms[1]) != null) {
+                            throw new IOException("Invalid atom pair at TSV line " + lineNumber);
+                        }
+                    }
+                }
+                if (results.putIfAbsent(columns[0], new ExternalMapping(columns[1], atomPairs)) != null) {
+                    throw new IOException("Duplicate case at TSV line " + lineNumber);
+                }
+            }
+        }
+        return results;
+    }
+
+    private record ExternalMapping(String status, Map<String, String> atomPairs) {
+    }
+
+    private record CaseResult(String caseId, String status, Map<String, String> atomPairs, int referenceAtoms,
+            int coveredReferenceAtoms, int matchedReferenceAtoms, Set<BondChange> referenceChanges,
+            Set<BondChange> predictedChanges, boolean atomExact, boolean moleculeExact,
+            boolean bondChangesExact, boolean reactionCentreExact, String detail) {
+
+        private static CaseResult failed(String caseId, String status, int referenceAtoms, String detail) {
+            return new CaseResult(caseId, status, Map.of(), referenceAtoms, 0, 0, Set.of(), Set.of(),
+                    false, false, false, false, detail);
+        }
+
+        private String toTsv() {
+            String pairs = new TreeMap<>(atomPairs).entrySet().stream()
+                    .map(pair -> pair.getKey() + "=" + pair.getValue()).collect(Collectors.joining(";"));
+            return String.join("\t", caseId, status, pairs, Integer.toString(referenceAtoms),
+                    Integer.toString(coveredReferenceAtoms), Integer.toString(matchedReferenceAtoms),
+                    status.equals("mapped") ? Integer.toString(referenceChanges.size()) : "",
+                    status.equals("mapped") ? Integer.toString(predictedChanges.size()) : "",
+                    Boolean.toString(atomExact), Boolean.toString(moleculeExact),
+                    Boolean.toString(bondChangesExact), Boolean.toString(reactionCentreExact),
+                    detail == null ? "" : detail.replaceAll("[\\t\\r\\n]", " "));
+        }
+    }
+
+    private static final class LegacyDiagnostics {
+        private final Map<Integer, Integer> algorithmsPerReaction = new HashMap<>();
+        private final Map<String, Integer> selectedAlgorithms = new HashMap<>();
+        private long mappingPhaseMs;
+        private long evaluationPhaseMs;
+
+        private void record(String caseId, MappingSolution solution) {
+            MappingDiagnostics.ReactionSnapshot snapshot = MappingDiagnostics.snapshot(caseId);
+            algorithmsPerReaction.merge(snapshot.algorithms.size(), 1, Integer::sum);
+            mappingPhaseMs += snapshot.mappingPhaseMillis;
+            evaluationPhaseMs += snapshot.evaluationPhaseMillis;
+            if (solution != null) {
+                selectedAlgorithms.merge(solution.getAlgorithmID().name(), 1, Integer::sum);
+            }
+        }
     }
 
     @Test
@@ -518,73 +462,88 @@ public class GoldenDatasetBenchmarkTest {
                 + (followUpMcsPct >= 50.0 ? "likely" : "not dominant in this subset"));
     }
 
-    // ---- Bond-change extraction from mapped reaction ----
-
-    private Set<String> extractBondChanges(IReaction rxn) {
-        Set<String> changes = new HashSet<>();
-        Map<String, Map<String, IBond.Order>> reactantBonds = collectBondsByBenchmarkId(rxn.getReactants());
-        Map<String, Map<String, IBond.Order>> productBonds = collectBondsByBenchmarkId(rxn.getProducts());
-
-        // Broken bonds: in reactants but not products
-        for (Map.Entry<String, Map<String, IBond.Order>> entry : reactantBonds.entrySet()) {
-            String atom1 = entry.getKey();
-            for (Map.Entry<String, IBond.Order> bond : entry.getValue().entrySet()) {
-                String atom2 = bond.getKey();
-                if (atom1.compareTo(atom2) < 0) { // avoid double counting
-                    IBond.Order prodOrder = productBonds.getOrDefault(atom1, new HashMap<>()).get(atom2);
-                    if (prodOrder == null) {
-                        changes.add("BREAK:" + atom1 + "-" + atom2);
-                    } else if (prodOrder != bond.getValue()) {
-                        changes.add("ORDER:" + atom1 + "-" + atom2);
-                    }
-                }
-            }
-        }
-        // Formed bonds: in products but not reactants
-        for (Map.Entry<String, Map<String, IBond.Order>> entry : productBonds.entrySet()) {
-            String atom1 = entry.getKey();
-            for (Map.Entry<String, IBond.Order> bond : entry.getValue().entrySet()) {
-                String atom2 = bond.getKey();
-                if (atom1.compareTo(atom2) < 0) {
-                    IBond.Order reactOrder = reactantBonds.getOrDefault(atom1, new HashMap<>()).get(atom2);
-                    if (reactOrder == null) {
-                        changes.add("FORM:" + atom1 + "-" + atom2);
-                    }
-                }
+    /** Scores bonds on the original structures. Bonds with an unmapped endpoint are excluded. */
+    static Set<BondChange> extractBondChanges(IReaction original, Map<String, String> atomMap) {
+        Map<String, String> productToReactant = new HashMap<>();
+        Map<String, String> reactantIds = new HashMap<>();
+        atomMap.forEach((reactant, product) -> {
+            productToReactant.put(product, reactant);
+            reactantIds.put(reactant, reactant);
+        });
+        Map<AtomPair, String> reactantBonds = collectBonds(original.getReactants(), reactantIds);
+        Map<AtomPair, String> productBonds = collectBonds(original.getProducts(), productToReactant);
+        Set<AtomPair> pairs = new HashSet<>(reactantBonds.keySet());
+        pairs.addAll(productBonds.keySet());
+        Set<BondChange> changes = new HashSet<>();
+        for (AtomPair pair : pairs) {
+            String before = reactantBonds.get(pair);
+            String after = productBonds.get(pair);
+            if (!Objects.equals(before, after)) {
+                changes.add(new BondChange(pair, before, after));
             }
         }
         return changes;
     }
 
-    private Set<String> extractReactionCenterAtoms(Set<String> bondChanges) {
-        Set<String> atoms = new HashSet<>();
-        for (String change : bondChanges) {
-            int colonIndex = change.indexOf(':');
-            if (colonIndex < 0 || colonIndex + 1 >= change.length()) {
-                continue;
-            }
-            String pair = change.substring(colonIndex + 1);
-            String[] atomIds = pair.split("-");
-            for (String atomId : atomIds) {
-                if (!atomId.isEmpty()) {
-                    atoms.add(atomId);
+    private static Map<AtomPair, String> collectBonds(IAtomContainerSet molecules, Map<String, String> projectedIds) {
+        Map<AtomPair, String> bonds = new HashMap<>();
+        for (IAtomContainer molecule : molecules.atomContainers()) {
+            for (IBond bond : molecule.bonds()) {
+                String first = projectedIds.get(getBenchmarkAtomId(bond.getBegin()));
+                String second = projectedIds.get(getBenchmarkAtomId(bond.getEnd()));
+                if (first != null && second != null) {
+                    AtomPair pair = first.compareTo(second) < 0
+                            ? new AtomPair(first, second) : new AtomPair(second, first);
+                    bonds.put(pair, bond.isAromatic() ? "AROMATIC" : String.valueOf(bond.getOrder()));
                 }
             }
+        }
+        return bonds;
+    }
+
+    private static Set<String> reactionCentre(Set<BondChange> changes) {
+        Set<String> atoms = new HashSet<>();
+        for (BondChange change : changes) {
+            atoms.add(change.atoms().first());
+            atoms.add(change.atoms().second());
         }
         return atoms;
     }
 
-    private Map<String, Integer> extractBondChangeTypeCounts(Set<String> bondChanges) {
-        Map<String, Integer> typeCounts = new HashMap<>();
-        for (String change : bondChanges) {
-            int colonIndex = change.indexOf(':');
-            if (colonIndex <= 0) {
-                continue;
-            }
-            String type = change.substring(0, colonIndex);
-            typeCounts.merge(type, 1, Integer::sum);
+    record AtomPair(String first, String second) {
+    }
+
+    record BondChange(AtomPair atoms, String before, String after) {
+        @Override
+        public String toString() {
+            String type = before == null ? "FORM" : after == null ? "BREAK" : "ORDER";
+            return type + ":" + atoms.first() + "-" + atoms.second() + ":" + before + ">" + after;
         }
-        return typeCounts;
+    }
+
+    private static boolean isValidMapping(IReaction original, Map<String, String> atomMap) {
+        if (atomMap.isEmpty() || new HashSet<>(atomMap.values()).size() != atomMap.size()) {
+            return false;
+        }
+        Map<String, Integer> reactants = atomElements(original.getReactants());
+        Map<String, Integer> products = atomElements(original.getProducts());
+        for (Map.Entry<String, String> pair : atomMap.entrySet()) {
+            if (!reactants.containsKey(pair.getKey()) || !products.containsKey(pair.getValue())
+                    || !Objects.equals(reactants.get(pair.getKey()), products.get(pair.getValue()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Map<String, Integer> atomElements(IAtomContainerSet molecules) {
+        Map<String, Integer> elements = new HashMap<>();
+        for (IAtomContainer molecule : molecules.atomContainers()) {
+            for (IAtom atom : molecule.atoms()) {
+                elements.put(getBenchmarkAtomId(atom), atom.getAtomicNumber());
+            }
+        }
+        return elements;
     }
 
     private Set<String> extractMolMapPairs(Map<String, String> atomMapByAtomId) {
@@ -614,50 +573,34 @@ public class GoldenDatasetBenchmarkTest {
         }
     }
 
-    private Map<String, Map<String, IBond.Order>> collectBondsByBenchmarkId(
-            org.openscience.cdk.interfaces.IAtomContainerSet molSet) {
-        Map<String, Map<String, IBond.Order>> bonds = new HashMap<>();
-        for (IAtomContainer mol : molSet.atomContainers()) {
-            for (IBond bond : mol.bonds()) {
-                String atom1 = getBenchmarkAtomId(bond.getBegin());
-                String atom2 = getBenchmarkAtomId(bond.getEnd());
-                if (atom1 != null && atom2 != null) {
-                    bonds.computeIfAbsent(atom1, k -> new HashMap<>()).put(atom2, bond.getOrder());
-                    bonds.computeIfAbsent(atom2, k -> new HashMap<>()).put(atom1, bond.getOrder());
-                }
+    static Map<String, String> extractMapByBenchmarkId(IReaction reaction) {
+        Map<Integer, String> reactants = occurrenceIdsByMapNumber(reaction.getReactants());
+        Map<Integer, String> products = occurrenceIdsByMapNumber(reaction.getProducts());
+        Map<String, String> pairs = new HashMap<>();
+        reactants.forEach((number, reactantId) -> {
+            String productId = products.get(number);
+            if (productId != null && pairs.putIfAbsent(reactantId, productId) != null) {
+                throw new IllegalArgumentException("An atom occurrence appears in more than one map pair");
             }
-        }
-        return bonds;
+        });
+        return pairs;
     }
 
-    // ---- Atom map extraction ----
-
-    private Map<String, String> extractMapByBenchmarkId(IReaction rxn) {
-        Map<Integer, String> reactantMapNums = new HashMap<>();
-        for (IAtomContainer mol : rxn.getReactants().atomContainers()) {
-            for (IAtom atom : mol.atoms()) {
-                int mapNum = getAtomMapNumber(atom);
+    private static Map<Integer, String> occurrenceIdsByMapNumber(IAtomContainerSet molecules) {
+        Map<Integer, String> occurrences = new HashMap<>();
+        for (IAtomContainer molecule : molecules.atomContainers()) {
+            for (IAtom atom : molecule.atoms()) {
+                int number = getAtomMapNumber(atom);
                 String atomId = getBenchmarkAtomId(atom);
-                if (mapNum > 0 && atomId != null) {
-                    reactantMapNums.put(mapNum, atomId);
+                if (number > 0 && atomId != null && occurrences.putIfAbsent(number, atomId) != null) {
+                    throw new IllegalArgumentException("An atom map number appears twice on one side");
                 }
             }
         }
-        Map<String, String> mapPairs = new HashMap<>();
-        for (IAtomContainer mol : rxn.getProducts().atomContainers()) {
-            for (IAtom atom : mol.atoms()) {
-                int mapNum = getAtomMapNumber(atom);
-                String atomId = getBenchmarkAtomId(atom);
-                String reactantId = reactantMapNums.get(mapNum);
-                if (mapNum > 0 && atomId != null && reactantId != null) {
-                    mapPairs.put(reactantId, atomId);
-                }
-            }
-        }
-        return mapPairs;
+        return occurrences;
     }
 
-    private void assignBenchmarkAtomIds(IReaction rxn) {
+    static void assignBenchmarkAtomIds(IReaction rxn) {
         int molIndex = 0;
         for (IAtomContainer mol : rxn.getReactants().atomContainers()) {
             for (int atomIndex = 0; atomIndex < mol.getAtomCount(); atomIndex++) {
@@ -674,12 +617,12 @@ public class GoldenDatasetBenchmarkTest {
         }
     }
 
-    private String getBenchmarkAtomId(IAtom atom) {
+    private static String getBenchmarkAtomId(IAtom atom) {
         Object atomId = atom.getProperty(BENCHMARK_ATOM_ID);
         return atomId != null ? atomId.toString() : null;
     }
 
-    private int getAtomMapNumber(IAtom atom) {
+    private static int getAtomMapNumber(IAtom atom) {
         int mapIdx = atom.getMapIdx();
         if (mapIdx > 0) return mapIdx;
         Object prop = atom.getProperty("molAtomMapNumber");
@@ -732,6 +675,10 @@ public class GoldenDatasetBenchmarkTest {
     }
 
     private void stripAtomMaps(IReaction rxn) {
+        for (int mappingIndex = rxn.getMappingCount() - 1; mappingIndex >= 0; mappingIndex--) {
+            rxn.removeMapping(mappingIndex);
+        }
+        rxn.setFlag(CDKConstants.MAPPED, false);
         for (IAtomContainer mol : rxn.getReactants().atomContainers()) {
             for (IAtom atom : mol.atoms()) {
                 atom.removeProperty("molAtomMapNumber");
@@ -779,32 +726,6 @@ public class GoldenDatasetBenchmarkTest {
             }
         }
         return max;
-    }
-
-    private String pct(int num, int den) {
-        return den == 0 ? "0.0" : String.format("%.1f", 100.0 * num / den);
-    }
-
-    private int getWeightedFeatureCount(IPatternFingerprinter fingerprint) {
-        int count = 0;
-        for (com.bioinceptionlabs.reactionblast.fingerprints.PatternFingerprinter.IFeature feature
-                : fingerprint.getFeatures()) {
-            count += (int) Math.round(feature.getWeight());
-        }
-        return count;
-    }
-
-    private String describeFingerprint(IPatternFingerprinter fingerprint) {
-        List<String> features = new ArrayList<>();
-        for (com.bioinceptionlabs.reactionblast.fingerprints.PatternFingerprinter.IFeature feature
-                : fingerprint.getFeatures()) {
-            features.add(feature.getPattern() + "x" + (int) Math.round(feature.getWeight()));
-        }
-        return features.toString();
-    }
-
-    private double pct_d(int num, int den) {
-        return den == 0 ? 0.0 : 100.0 * num / den;
     }
 
     private String formatDistribution(Map<?, Integer> distribution) {

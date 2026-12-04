@@ -127,18 +127,6 @@ public class ExtAtomContainerManipulator extends AtomContainerManipulator implem
         }
     }
 
-    private static void printAtoms(IAtomContainer mol) {
-        StringBuilder sb = new StringBuilder("Atom: ");
-        for (IAtom a : mol.atoms()) {
-            sb.append(a.getSymbol());
-            sb.append("[").append(a.getFormalCharge()).append("]");
-            if (a.getID() != null) {
-                sb.append("[").append(a.getID()).append("]");
-            }
-        }
-        LOGGER.debug(sb.toString());
-    }
-
     /**
      * Modules for cleaning a molecule
      *

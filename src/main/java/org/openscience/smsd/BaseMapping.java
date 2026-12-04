@@ -23,7 +23,7 @@
 package org.openscience.smsd;
 
 import com.bioinception.smsd.core.ChemOptions;
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.MCS;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.*;
@@ -61,52 +61,45 @@ public class BaseMapping extends ChemicalFilters implements ChemicalFilters.IAto
     final BondMatcher bondMatcher;
 
     /**
-     * Translate the legacy AtomMatcher/BondMatcher selection into SMSD 6.9.0
-     * chemistry options so old call sites keep their historical semantics.
+     * Translate the atom and bond matchers into SMSD chemistry options.
      */
     protected ChemOptions buildChemOptions() {
         ChemOptions options = new ChemOptions();
+        options.matchFormalCharge = true;
+        options.ringMatchesRingOnly = true;
         configureAtomMatcher(options, atomMatcher);
         configureBondMatcher(options, bondMatcher);
         return options;
     }
 
     /**
-     * Legacy algorithm enums are kept for source compatibility; the SMSD 6.9.0
-     * engine is configured through McsOptions. Old constructors still get a
-     * stable default and new callers can override specific flags.
+     * Copy the search limits and objective while using the supplied matchers for chemistry.
      */
-    protected SearchEngine.McsOptions buildMcsOptions(Algorithm algorithmType,
-            SearchEngine.McsOptions overrides) {
-        SearchEngine.McsOptions options = new SearchEngine.McsOptions();
+    protected MCS.Options buildMcsOptions(MCS.Options overrides) {
+        MCS.Options options = new MCS.Options();
+        options.chemistry = buildChemOptions();
+        options.timeoutMillis = 10_000L;
         if (overrides != null) {
-            options.induced = overrides.induced;
-            options.connectedOnly = overrides.connectedOnly;
-            options.timeoutMs = overrides.timeoutMs;
-            options.extraSeeds = overrides.extraSeeds;
-            options.seedNeighborhoodRadius = overrides.seedNeighborhoodRadius;
-            options.seedMaxAnchors = overrides.seedMaxAnchors;
-            options.useTwoHopNLFInExtension = overrides.useTwoHopNLFInExtension;
-            options.useThreeHopNLFInExtension = overrides.useThreeHopNLFInExtension;
-            options.disconnectedMCS = overrides.disconnectedMCS;
-            options.maximizeBonds = overrides.maximizeBonds;
-            options.minFragmentSize = overrides.minFragmentSize;
+            options.objective = overrides.objective;
+            options.connectivity = overrides.connectivity;
+            options.atomWeights = overrides.atomWeights == null ? null : overrides.atomWeights.clone();
+            options.minFragmentAtoms = overrides.minFragmentAtoms;
             options.maxFragments = overrides.maxFragments;
-            options.atomWeights = overrides.atomWeights != null
-                    ? Arrays.copyOf(overrides.atomWeights, overrides.atomWeights.length) : null;
-            options.templateFuzzyAtoms = overrides.templateFuzzyAtoms;
-            options.reactionAware = overrides.reactionAware;
-            options.nearMcsDelta = overrides.nearMcsDelta;
-            options.nearMcsCandidates = overrides.nearMcsCandidates;
-            options.postFilter = overrides.postFilter;
-            options.bondChangeAware = overrides.bondChangeAware;
-            options.excludedTargetAtoms = overrides.excludedTargetAtoms != null
-                    ? new LinkedHashSet<>(overrides.excludedTargetAtoms) : null;
-        }
-        if (options.timeoutMs <= 0) {
-            options.timeoutMs = 10_000L;
+            options.timeoutMillis = overrides.timeoutMillis >= 0 ? overrides.timeoutMillis : options.timeoutMillis;
+            options.nodeLimit = overrides.nodeLimit;
+            options.cancellation = overrides.cancellation;
+            if (overrides.excludedTargetAtoms != null) {
+                options.excludedTargetAtoms.addAll(overrides.excludedTargetAtoms);
+            }
         }
         return options;
+    }
+
+    /**
+     * Whether the search finished with a result suitable for reuse.
+     */
+    public boolean isSearchComplete() {
+        return true;
     }
 
     private static void configureAtomMatcher(ChemOptions options, AtomMatcher matcher) {

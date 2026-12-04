@@ -64,7 +64,7 @@ public final class ReactionCanonicalizer {
      * @param orderChangedBonds bond order change patterns (e.g., "C=C:1")
      * @param stereoChangedBonds stereo change patterns
      * @param reactionCentreFP reaction centre fingerprint patterns
-     * @return canonical hex hash string (SHA-256 based)
+     * @return 64-character hexadecimal SHA-256 hash, or {@code EMPTY} if the graph has no nodes
      */
     public static String computeCanonicalHash(
             List<String> formedCleavedBonds,

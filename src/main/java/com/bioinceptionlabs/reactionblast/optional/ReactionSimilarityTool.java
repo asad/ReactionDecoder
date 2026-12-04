@@ -517,11 +517,6 @@ public class ReactionSimilarityTool {
         return log(d) / log(10.0);
     }
 
-    // logx: Logarithm base 10
-    private static double logX(double value, double base) {
-        return log(value) / log(base);
-    }
-
     private static double getPointWiseMutualInformation(double[] bondFeatures1, double[] bondFeatures2) {
 
         BitSet q = new BitSet(bondFeatures1.length);

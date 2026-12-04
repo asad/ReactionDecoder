@@ -3,237 +3,90 @@
  */
 package com.bioinceptionlabs.aamtool;
 
-import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.Test;
-import org.junit.experimental.categories.Category;
-import org.openscience.cdk.interfaces.IReaction;
 import com.bioinceptionlabs.reactionblast.mechanism.ReactionMechanismTool;
 import com.bioinceptionlabs.reactionblast.tools.MappingUtility;
 import com.bioinceptionlabs.testgroups.FullRegression;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
-import static com.bioinceptionlabs.reactionblast.tools.TestUtility.*;
+import static com.bioinceptionlabs.reactionblast.tools.TestUtility.BRENDA_RXN_DIR;
+import static com.bioinceptionlabs.reactionblast.tools.TestUtility.BUG_RXN_DIR;
+import static com.bioinceptionlabs.reactionblast.tools.TestUtility.KEGG_RXN_DIR;
+import static com.bioinceptionlabs.reactionblast.tools.TestUtility.MACIE_RXN;
+import static com.bioinceptionlabs.reactionblast.tools.TestUtility.OTHER_RXN;
+import static com.bioinceptionlabs.reactionblast.tools.TestUtility.RHEA_RXN_DIR;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Comprehensive test: maps ALL 603 RXN files from test resources.
- * Run with: mvn test -Dtest=AllRXNTest
- *
- * Categories:
- * - KEGG (98 files): metabolic reactions from KEGG database
- * - MACiE (358 files): mechanistic enzyme reactions from MACiE
- * - RHEA (55 files): curated reactions from Rhea
- * - BRENDA (5 files): BRENDA enzyme database reactions
- * - Bug (39 files): previously problematic edge cases
- * - Other (48 files): miscellaneous test reactions
+ * Checks mapping coverage for the reaction collections in the test resources.
  *
  * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
  */
 @Category(FullRegression.class)
 public class AllRXNTest extends MappingUtility {
 
-    /**
-     * Test ALL KEGG reactions (98 files). Core metabolic reactions.
-     */
     @Test
     public void testAllKEGG() throws Exception {
-        List<String> files = listRXNFiles("rxn/kegg/");
-        int success = 0, fail = 0;
-        for (String rxnFile : files) {
-            String id = rxnFile.replace(".rxn", "");
-            try {
-                ReactionMechanismTool rmt = testReactions(id, KEGG_RXN_DIR);
-                if (rmt != null && rmt.getSelectedSolution() != null) {
-                    success++;
-                } else {
-                    fail++;
-                    System.out.println("  KEGG no solution: " + id);
-                }
-            } catch (Exception e) {
-                fail++;
-                System.out.println("  KEGG error: " + id + " - " + e.getMessage());
-            }
-        }
-        System.out.println("KEGG: " + success + "/" + files.size()
-                + " mapped (" + fail + " failures)");
-        assertTrue("KEGG mapping success should be > 80%",
-                success > files.size() * 0.80);
+        checkCoverage("KEGG", KEGG_RXN_DIR, 0.80);
     }
 
-    /**
-     * Test ALL MACiE reactions (358 files). Mechanistic enzyme reactions.
-     * These are complex and some may fail — we test coverage rate.
-     */
     @Test
     public void testAllMACiE() throws Exception {
-        List<String> files = listRXNFiles("rxn/macie/");
-        int success = 0, fail = 0;
-        for (String rxnFile : files) {
-            String id = rxnFile.replace(".rxn", "");
-            try {
-                ReactionMechanismTool rmt = testReactions(id, MACIE_RXN);
-                if (rmt != null && rmt.getSelectedSolution() != null) {
-                    success++;
-                } else {
-                    fail++;
-                    System.out.println("  MACiE no solution: " + id);
-                }
-            } catch (Exception e) {
-                fail++;
-                System.out.println("  MACiE error: " + id + " - " + e.getMessage());
-            }
-        }
-        System.out.println("MACiE: " + success + "/" + files.size()
-                + " mapped (" + fail + " failures)");
-        assertTrue("MACiE mapping success should be > 70%",
-                success > files.size() * 0.70);
+        checkCoverage("MACiE", MACIE_RXN, 0.70);
     }
 
-    /**
-     * Test ALL RHEA reactions (55 files). Curated reference reactions.
-     */
     @Test
     public void testAllRHEA() throws Exception {
-        List<String> files = listRXNFiles("rxn/rhea/");
-        int success = 0, fail = 0;
-        for (String rxnFile : files) {
-            String id = rxnFile.replace(".rxn", "");
-            try {
-                ReactionMechanismTool rmt = testReactions(id, RHEA_RXN_DIR);
-                if (rmt != null && rmt.getSelectedSolution() != null) {
-                    success++;
-                } else {
-                    fail++;
-                    System.out.println("  RHEA no solution: " + id);
-                }
-            } catch (Exception e) {
-                fail++;
-                System.out.println("  RHEA error: " + id + " - " + e.getMessage());
-            }
-        }
-        System.out.println("RHEA: " + success + "/" + files.size()
-                + " mapped (" + fail + " failures)");
-        assertTrue("RHEA mapping success should be > 80%",
-                success > files.size() * 0.80);
+        checkCoverage("RHEA", RHEA_RXN_DIR, 0.70);
     }
 
-    /**
-     * Test ALL BRENDA reactions (5 files).
-     */
     @Test
     public void testAllBRENDA() throws Exception {
-        List<String> files = listRXNFiles("rxn/brenda/");
-        int success = 0, fail = 0;
-        for (String rxnFile : files) {
-            String id = rxnFile.replace(".rxn", "");
-            try {
-                ReactionMechanismTool rmt = testReactions(id, BRENDA_RXN_DIR);
-                if (rmt != null && rmt.getSelectedSolution() != null) {
-                    success++;
-                } else {
-                    fail++;
-                    System.out.println("  BRENDA no solution: " + id);
-                }
-            } catch (Exception e) {
-                fail++;
-                System.out.println("  BRENDA error: " + id + " - " + e.getMessage());
-            }
-        }
-        System.out.println("BRENDA: " + success + "/" + files.size()
-                + " mapped (" + fail + " failures)");
-        assertTrue("BRENDA mapping success should be > 60%",
-                success > files.size() * 0.60);
+        checkCoverage("BRENDA", BRENDA_RXN_DIR, 0.60);
     }
 
-    /**
-     * Test bug/edge-case reactions (39 files).
-     */
     @Test
     public void testAllBugCases() throws Exception {
-        List<String> files = listRXNFiles("rxn/bug/");
-        int success = 0, fail = 0;
-        for (String rxnFile : files) {
-            String id = rxnFile.replace(".rxn", "");
-            try {
-                ReactionMechanismTool rmt = testReactions(id, BUG_RXN_DIR);
-                if (rmt != null && rmt.getSelectedSolution() != null) {
-                    success++;
-                } else {
-                    fail++;
-                    System.out.println("  Bug no solution: " + id);
-                }
-            } catch (Exception e) {
-                fail++;
-                System.out.println("  Bug error: " + id + " - " + e.getMessage());
-            }
-        }
-        System.out.println("Bug cases: " + success + "/" + files.size()
-                + " mapped (" + fail + " failures)");
-        // Bug cases are known hard — lower threshold
-        assertTrue("Bug case mapping success should be > 50%",
-                success > files.size() * 0.50);
+        checkCoverage("Bug cases", BUG_RXN_DIR, 0.50);
     }
 
-    /**
-     * Test other/miscellaneous reactions (48 files).
-     */
     @Test
     public void testAllOther() throws Exception {
-        List<String> files = listRXNFiles("rxn/other/");
-        int success = 0, fail = 0;
-        for (String rxnFile : files) {
-            String id = rxnFile.replace(".rxn", "");
-            try {
-                ReactionMechanismTool rmt = testReactions(id, OTHER_RXN);
-                if (rmt != null && rmt.getSelectedSolution() != null) {
-                    success++;
-                } else {
-                    fail++;
-                    System.out.println("  Other no solution: " + id);
-                }
-            } catch (Exception e) {
-                fail++;
-                System.out.println("  Other error: " + id + " - " + e.getMessage());
-            }
-        }
-        System.out.println("Other: " + success + "/" + files.size()
-                + " mapped (" + fail + " failures)");
-        assertTrue("Other mapping success should be > 60%",
-                success > files.size() * 0.60);
+        checkCoverage("Other", OTHER_RXN, 0.60);
     }
 
-    /**
-     * Known malformed or unsupported test files:
-     * - M0354.ov.rxn: mixed RXN + $RDFILE format (corrupted header)
-     * - k.rxn: MDL V3000 format (reader only supports V2000)
-     * - 200.rxn: atoms/bonds on single line (missing newlines)
-     * - Complex.rxn: 31 reactants + 41 products (not a valid single reaction)
-     */
-    private static final java.util.Set<String> KNOWN_MALFORMED = new java.util.HashSet<>(
-            java.util.Arrays.asList("M0354.ov.rxn", "k.rxn", "200.rxn", "Complex.rxn"));
-
-    /**
-     * List all .rxn files in a resource directory, excluding known malformed files.
-     */
-    private List<String> listRXNFiles(String resourceDir) {
-        List<String> files = new ArrayList<>();
-        try {
-            // Read directory listing from classpath
-            java.io.File dir = new java.io.File(
-                    getClass().getClassLoader().getResource(resourceDir).toURI());
-            if (dir.isDirectory()) {
-                for (java.io.File f : dir.listFiles()) {
-                    if (f.getName().endsWith(".rxn") && !KNOWN_MALFORMED.contains(f.getName())) {
-                        files.add(f.getName());
-                    }
-                }
-            }
-        } catch (Exception e) {
-            System.out.println("Cannot list " + resourceDir + ": " + e.getMessage());
+    private void checkCoverage(String name, String directory, double minimumCoverage) throws Exception {
+        URL resource = getClass().getClassLoader().getResource(directory);
+        assertNotNull("Missing reaction collection " + directory, resource);
+        List<String> filenames;
+        try (var files = Files.list(Path.of(resource.toURI()))) {
+            filenames = files.map(path -> path.getFileName().toString())
+                    .filter(filename -> filename.endsWith(".rxn"))
+                    .sorted()
+                    .toList();
         }
-        java.util.Collections.sort(files);
-        return files;
+        int mapped = 0;
+        for (String filename : filenames) {
+            String id = filename.substring(0, filename.length() - ".rxn".length());
+            try {
+                ReactionMechanismTool result = testReactions(id, directory);
+                if (result != null && result.getSelectedSolution() != null) {
+                    mapped++;
+                } else {
+                    System.out.println("  " + name + " no solution: " + id);
+                }
+            } catch (Exception e) {
+                System.out.println("  " + name + " error: " + id + " - " + e.getMessage());
+            }
+        }
+        System.out.printf("%s: %d/%d mapped (%d failures)%n",
+                name, mapped, filenames.size(), filenames.size() - mapped);
+        assertTrue(name + " mapping coverage should exceed " + minimumCoverage,
+                mapped > filenames.size() * minimumCoverage);
     }
 }

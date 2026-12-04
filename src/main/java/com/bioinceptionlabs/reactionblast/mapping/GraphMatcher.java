@@ -4,7 +4,7 @@
  */
 package com.bioinceptionlabs.reactionblast.mapping;
 
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.MCS;
 import com.bioinceptionlabs.reactionblast.mapping.BestMatch;
 import com.bioinceptionlabs.reactionblast.mapping.Reactor.Debugger;
 import com.bioinceptionlabs.reactionblast.mapping.IMappingAlgorithm;
@@ -1387,11 +1387,11 @@ public class GraphMatcher extends Debugger {
                         cachedSolution);
 
             } else {
-                SearchEngine.McsOptions mcsOptions = new SearchEngine.McsOptions();
-                mcsOptions.timeoutMs = MCS_TIMEOUT_MS;
-                mcsOptions.connectedOnly = moleculesConnected;
-                mcsOptions.disconnectedMCS = !mcsOptions.connectedOnly;
-                mcsOptions.maximizeBonds = settings.bondMatch;
+                MCS.Options mcsOptions = new MCS.Options();
+                mcsOptions.timeoutMillis = MCS_TIMEOUT_MS;
+                mcsOptions.connectivity = moleculesConnected
+                        ? MCS.Connectivity.Connected : MCS.Connectivity.Fragments;
+                mcsOptions.objective = settings.bondMatch ? MCS.Objective.MCES : MCS.Objective.MCIS;
                 MappingDiagnostics.recordActualMcsSearch(reactionId, algorithmName, invocationIndex);
                 isomorphism = MAPPING_ENGINE.findMcs(ac1, ac2, Algorithm.VFLibMCS, am, bm, mcsOptions);
                 mcs = addMCSSolution(key, mappingCache, isomorphism);
@@ -1583,6 +1583,9 @@ public class GraphMatcher extends Debugger {
             long time = stopTime - startTime;
             printMatch(isomorphism);
             LOGGER.debug("\" Time:\" " + time);
+            if (!isomorphism.isSearchComplete()) {
+                return mcs;
+            }
             MCSSolution cached = mappingcache.putIfAbsent(key, mcs);
             if (cached == mcs) {
                 LOGGER.debug("Key " + key);

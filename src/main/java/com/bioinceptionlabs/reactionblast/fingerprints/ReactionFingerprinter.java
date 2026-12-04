@@ -22,7 +22,7 @@ import java.io.Serializable;
 import java.util.BitSet;
 import org.openscience.cdk.Reaction;
 import org.openscience.cdk.exception.CDKException;
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.FingerprintEngine;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IAtomContainerSet;
 import org.openscience.cdk.interfaces.IReaction;
@@ -250,7 +250,7 @@ public class ReactionFingerprinter implements Serializable {
                     LOGGER.debug("Disconnected components needs to be layout separately");
                 }
             }
-            long[] fp = SearchEngine.pathFingerprint(mol, FP_PATH_LENGTH, FP_SIZE);
+            long[] fp = FingerprintEngine.pathFingerprint(mol, FP_PATH_LENGTH, FP_SIZE);
             return longArrayToBitSet(fp);
         }
 

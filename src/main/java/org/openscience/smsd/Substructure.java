@@ -24,24 +24,31 @@
 package org.openscience.smsd;
 
 import com.bioinception.smsd.core.ChemOptions;
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.SearchResult;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
+import org.openscience.cdk.AtomRef;
+import org.openscience.cdk.BondRef;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.interfaces.IBond;
+import org.openscience.cdk.isomorphism.VentoFoggia;
+import org.openscience.cdk.isomorphism.matchers.IQueryAtom;
 import org.openscience.cdk.isomorphism.matchers.IQueryAtomContainer;
+import org.openscience.cdk.isomorphism.matchers.IQueryBond;
+import org.openscience.cdk.smarts.SmartsPattern;
 import org.openscience.cdk.tools.ILoggingTool;
 import org.openscience.cdk.tools.LoggingToolFactory;
 import org.openscience.smsd.AtomBondMatcher.AtomMatcher;
 import org.openscience.smsd.AtomBondMatcher.BondMatcher;
 
 /**
- * Substructure search adapter that delegates to SMSD 3.0.0.
- *
- * Maintains the same public API as the original Substructure class
- * but uses the new SMSD 3.0.0 engine (VF2++) for substructure detection.
+ * Adapts substructure searches to the reaction mapper's atom mapping API.
  *
  * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
  */
@@ -52,7 +59,7 @@ public final class Substructure extends BaseMapping {
     private int vfMappingSize = -1;
     private final int maxMatches;
     private final long timeoutMs;
-    private SearchEngine.SubstructureResult lastSearchResult;
+    private SubstructureResult lastSearchResult;
 
     /**
      * Constructor for VF Substructure Algorithm.
@@ -182,9 +189,6 @@ public final class Substructure extends BaseMapping {
         super.setSubgraph(findSubgraphs(findAllSubgraphFlag));
     }
 
-    /**
-     * Delegates substructure search to SMSD 3.0.0.
-     */
     private boolean findSubgraphs(boolean findAllMatches) throws CDKException {
         if (getTarget() == null || getQuery() == null) {
             throw new CDKException("Query or Target molecule is not initialized (NULL)");
@@ -194,12 +198,8 @@ public final class Substructure extends BaseMapping {
             return false;
         }
 
-        int rAtomCount = getQuery().getAtomCount();
-        int pAtomCount = getTarget().getAtomCount();
-        int expectedMaxGraphmatch = expectedMaxGraphmatch(getQuery(), getTarget());
-
-        // Single atom case
-        if (expectedMaxGraphmatch == 1 && rAtomCount <= pAtomCount) {
+        if (!(getQuery() instanceof IQueryAtomContainer)
+                && expectedMaxGraphmatch(getQuery(), getTarget()) == 1) {
             return singleMapping();
         }
 
@@ -208,33 +208,100 @@ public final class Substructure extends BaseMapping {
             IAtomContainer searchTarget = normalizeForSearch(getTarget());
             ChemOptions chemOptions = buildChemOptions();
             int limit = findAllMatches ? maxMatches : 1;
-            lastSearchResult = SearchEngine.findAllSubstructuresWithStats(
-                    searchQuery, searchTarget, chemOptions, limit, timeoutMs);
-
-            if (lastSearchResult != null
-                    && lastSearchResult.exists()
-                    && lastSearchResult.mappings() != null
-                    && !lastSearchResult.mappings().isEmpty()) {
-                for (Map<Integer, Integer> mapping : lastSearchResult.mappings()) {
-                    AtomAtomMapping aam = convertMapping(getQuery(), getTarget(), mapping);
-                    if (!aam.isEmpty() && aam.getCount() >= vfMappingSize) {
-                        if (aam.getCount() > vfMappingSize) {
-                            vfMappingSize = aam.getCount();
-                            getMCSList().clear();
-                        }
-                        if (!hasMap(aam, getMCSList())) {
-                            getMCSList().add(aam);
-                        }
+            lastSearchResult = search(searchQuery, searchTarget, chemOptions, limit, timeoutMs);
+            for (Map<Integer, Integer> mapping : lastSearchResult.mappings()) {
+                AtomAtomMapping aam = convertMapping(getQuery(), getTarget(), mapping);
+                if (!aam.isEmpty() && aam.getCount() >= vfMappingSize) {
+                    if (aam.getCount() > vfMappingSize) {
+                        vfMappingSize = aam.getCount();
+                        getMCSList().clear();
+                    }
+                    if (!hasMap(aam, getMCSList())) {
+                        getMCSList().add(aam);
                     }
                 }
-                return !getMCSList().isEmpty();
             }
+            return !getMCSList().isEmpty();
         } catch (Exception e) {
             LOGGER.error(Level.SEVERE, "Error in SMSD substructure search", e);
             throw new CDKException("Substructure search failed: " + e.getMessage(), e);
         }
+    }
 
-        return false;
+    static SubstructureResult search(IAtomContainer query, IAtomContainer target, ChemOptions chemistry,
+            int limit, long timeoutMillis) {
+        if (query instanceof IQueryAtomContainer) {
+            return searchQuery(query, target, limit, timeoutMillis);
+        }
+
+        var options = new com.bioinception.smsd.core.Substructure.Options();
+        options.chemistry = chemistry;
+        options.timeoutMillis = timeoutMillis;
+        SearchResult result = com.bioinception.smsd.core.Substructure.find(query)
+                .withOptions(options).matchAll(target, limit);
+        return new SubstructureResult(
+                result.matches().stream().map(SearchResult.Match::atomMapping).toList(), result.status());
+    }
+
+    /**
+     * Retain CDK query predicates and atom positions when a caller supplies a parsed query.
+     */
+    private static SubstructureResult searchQuery(IAtomContainer query, IAtomContainer target,
+            int limit, long timeoutMillis) {
+        long start = System.nanoTime();
+        long timeout = TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        var atoms = new org.openscience.cdk.isomorphism.AtomMatcher() {
+            @Override
+            public boolean matches(IAtom queryAtom, IAtom targetAtom) {
+                checkSearchTime(start, timeout);
+                return ((IQueryAtom) AtomRef.deref(queryAtom)).matches(targetAtom);
+            }
+        };
+        var bonds = new org.openscience.cdk.isomorphism.BondMatcher() {
+            @Override
+            public boolean matches(IBond queryBond, IBond targetBond) {
+                checkSearchTime(start, timeout);
+                return ((IQueryBond) BondRef.deref(queryBond)).matches(targetBond);
+            }
+        };
+        List<Map<Integer, Integer>> mappings = new ArrayList<>();
+        try {
+            checkSearchTime(start, timeout);
+            SmartsPattern.prepare(target);
+            var matches = VentoFoggia.findSubstructure(query, atoms, bonds)
+                    .matchAll(target).uniqueAtoms().iterator();
+            while (mappings.size() < limit && matches.hasNext()) {
+                checkSearchTime(start, timeout);
+                int[] match = matches.next();
+                Map<Integer, Integer> mapping = new LinkedHashMap<>();
+                for (int queryAtom = 0; queryAtom < match.length; queryAtom++) {
+                    mapping.put(queryAtom, match[queryAtom]);
+                }
+                mappings.add(Map.copyOf(mapping));
+            }
+            checkSearchTime(start, timeout);
+            return new SubstructureResult(mappings, mappings.size() == limit
+                    ? SearchResult.Status.LimitReached : SearchResult.Status.Completed);
+        } catch (SearchStopped stop) {
+            return new SubstructureResult(mappings, stop.status);
+        }
+    }
+
+    private static void checkSearchTime(long start, long timeout) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new SearchStopped(SearchResult.Status.Cancelled);
+        }
+        if (System.nanoTime() - start >= timeout) {
+            throw new SearchStopped(SearchResult.Status.TimedOut);
+        }
+    }
+
+    private static final class SearchStopped extends RuntimeException {
+        private final SearchResult.Status status;
+
+        private SearchStopped(SearchResult.Status status) {
+            this.status = status;
+        }
     }
 
     private AtomAtomMapping convertMapping(IAtomContainer query, IAtomContainer target,
@@ -259,8 +326,21 @@ public final class Substructure extends BaseMapping {
         return mapGlobal.stream().anyMatch(test -> test.equals(map));
     }
 
-    public SearchEngine.SubstructureResult getLastSearchResult() {
+    public SubstructureResult getLastSearchResult() {
         return lastSearchResult;
+    }
+
+    /**
+     * Atom correspondences and the status of the most recent substructure search.
+     */
+    public record SubstructureResult(List<Map<Integer, Integer>> mappings, SearchResult.Status status) {
+        public SubstructureResult {
+            mappings = List.copyOf(mappings);
+        }
+
+        public boolean exists() {
+            return !mappings.isEmpty();
+        }
     }
 
     private boolean singleMapping() {

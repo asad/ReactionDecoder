@@ -1,17 +1,19 @@
 package com.bioinceptionlabs.generic;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.MCS;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import org.junit.Test;
 import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.isomorphism.matchers.QueryAtomContainer;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
+import org.openscience.cdk.smarts.Smarts;
 import org.openscience.cdk.smiles.SmilesParser;
 import org.openscience.smsd.AtomBondMatcher;
 import org.openscience.smsd.Isomorphism;
@@ -43,8 +45,7 @@ public class SMSDCompatibilityFlagsTest {
         IAtomContainer query = smilesParser.parseSmiles("CCO");
         IAtomContainer target = smilesParser.parseSmiles("CCO");
 
-        SearchEngine.McsOptions options = new SearchEngine.McsOptions();
-        options.excludedTargetAtoms = new LinkedHashSet<>();
+        MCS.Options options = new MCS.Options();
         options.excludedTargetAtoms.add(2);
 
         Isomorphism iso = new Isomorphism(
@@ -55,14 +56,68 @@ public class SMSDCompatibilityFlagsTest {
                 AtomBondMatcher.bondMatcher(false, false),
                 options);
 
-        java.lang.reflect.Field field = Isomorphism.class.getDeclaredField("mcsOptions");
-        field.setAccessible(true);
-        SearchEngine.McsOptions effective = (SearchEngine.McsOptions) field.get(iso);
+        assertEquals(2, iso.getFirstAtomMapping().getCount());
+        assertFalse(iso.getFirstAtomMapping().getMappingsByIndex().containsValue(2));
+    }
 
-        assertNotNull(effective);
-        assertNotNull(effective.excludedTargetAtoms);
-        assertTrue(effective.excludedTargetAtoms.contains(2));
-        assertEquals(3, iso.getFirstAtomMapping().getCount());
+    @Test
+    public void atomFirstMcsPreservesInducedAdjacency() throws Exception {
+        Isomorphism iso = new Isomorphism(
+                smilesParser.parseSmiles("CCC"),
+                smilesParser.parseSmiles("C1CC1"),
+                Algorithm.VFLibMCS,
+                AtomBondMatcher.atomMatcher(false, false),
+                AtomBondMatcher.bondMatcher(false, false));
+
+        assertEquals(2, iso.getFirstAtomMapping().getCount());
+        assertFalse(iso.isSubgraph());
+        assertTrue(iso.isSearchComplete());
+    }
+
+    @Test
+    public void bondFirstMcsDoesNotReportAnIncompatibleBondAsMatched() throws Exception {
+        MCS.Options options = new MCS.Options();
+        options.objective = MCS.Objective.MCES;
+        Isomorphism iso = new Isomorphism(
+                smilesParser.parseSmiles("CC=C"),
+                smilesParser.parseSmiles("CCC"),
+                Algorithm.VFLibMCS,
+                AtomBondMatcher.atomMatcher(false, false),
+                AtomBondMatcher.bondMatcher(true, false),
+                options);
+
+        assertEquals(2, iso.getFirstAtomMapping().getCount());
+        assertFalse(iso.isSubgraph());
+    }
+
+    @Test
+    public void mcsHonoursAromaticRingQueryForASingleAtom() throws Exception {
+        var query = new QueryAtomContainer(SilentChemObjectBuilder.getInstance());
+        assertTrue(Smarts.parse(query, "[cR]"));
+
+        Isomorphism ring = new Isomorphism(query, smilesParser.parseSmiles("c1ccccc1"), Algorithm.VFLibMCS);
+        assertEquals(1, ring.getFirstAtomMapping().getCount());
+        assertTrue(ring.isSubgraph());
+
+        Isomorphism chain = new Isomorphism(query, smilesParser.parseSmiles("CCC"), Algorithm.VFLibMCS);
+        assertFalse(chain.isSubgraph());
+        assertEquals(0, chain.getMappingCount());
+    }
+
+    @Test
+    public void zeroMcsTimeoutDoesNotUseTheSingleAtomShortcut() throws Exception {
+        MCS.Options options = new MCS.Options();
+        options.timeoutMillis = 0;
+        Isomorphism iso = new Isomorphism(
+                smilesParser.parseSmiles("C"),
+                smilesParser.parseSmiles("CC"),
+                Algorithm.VFLibMCS,
+                AtomBondMatcher.atomMatcher(false, false),
+                AtomBondMatcher.bondMatcher(false, false),
+                options);
+
+        assertEquals(0, iso.getMappingCount());
+        assertFalse(iso.isSearchComplete());
     }
 
     @Test

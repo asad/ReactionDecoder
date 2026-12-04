@@ -36,8 +36,9 @@ import com.bioinceptionlabs.testgroups.Benchmark;
 import static org.junit.Assert.assertTrue;
 
 /**
- * USPTO 50K Benchmark: samples 1000 reactions from the USPTO-50K dataset,
- * runs RDT atom-atom mapping, and compares against gold-standard mappings.
+ * Samples reactions from USPTO-50K, maps them with RDT and compares the
+ * results with the reference mappings. Set {@code uspto.csv} to use a CSV
+ * outside the default location, {@code test_data/remapped_USPTO_50K.csv}.
  *
  * Metrics: bond-change consistency (does RDT find the same reacting bonds),
  * mapping success rate, and throughput (reactions/sec).
@@ -48,13 +49,13 @@ import static org.junit.Assert.assertTrue;
 public class USPTO50KBenchmarkTest {
 
     private static final String USPTO_CSV_PATH = System.getProperty("uspto.csv",
-            "/Users/asad/tool/reactiondecoderpro/test_data/remapped_USPTO_50K.csv");
+            "test_data/remapped_USPTO_50K.csv");
     private static final int SAMPLE_SIZE = Integer.getInteger("uspto.sample", 100);
     private static final long RANDOM_SEED = 42L;
 
     /**
-     * Benchmark RDT against USPTO 50K gold-standard mappings.
-     * Samples 1000 reactions, compares bond changes, reports accuracy.
+     * Compares bond changes against the reference mappings for a sample of
+     * USPTO-50K reactions. Set {@code uspto.sample} to change the sample size.
      */
     @Test
     public void benchmarkUSPTO50K() throws Exception {
@@ -151,8 +152,10 @@ public class USPTO50KBenchmarkTest {
         double rxnPerSec = total * 1000.0 / totalTime;
 
         // Report
+        String version = System.getProperty("rdt.version");
+        String mapper = version == null ? "RDT" : "RDT v" + version;
         System.out.println();
-        System.out.println("=== USPTO 50K Benchmark Results (RDT v4.0.0) ===");
+        System.out.printf("=== USPTO 50K Benchmark Results (%s) ===%n", mapper);
         System.out.println("Sample size:          " + total);
         System.out.println("Mapping success:      " + success + "/" + total
                 + " (" + pct(success, total) + "%)");
@@ -171,8 +174,8 @@ public class USPTO50KBenchmarkTest {
         System.out.println("| RXNMapper          | 98.1%     | Unsupervised   | No            |");
         System.out.println("| GraphormerMapper   | 82.7%     | Unsupervised   | No            |");
         System.out.println("| LocalMapper        | 98.5%     | 2% labeled     | No            |");
-        System.out.printf("| RDT v4.0.0 (auto)  | %s%%    | None           | Yes           |%n",
-                pct(success, total));
+        System.out.printf("| %-18s | %s%%    | None           | Yes           |%n",
+                mapper + " (auto)", pct(success, total));
         System.out.println("| SynTemp (ensemble) | 99.5%     | 3 tools comb.  | No            |");
 
         // Assertions — RDT should successfully map most reactions

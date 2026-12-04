@@ -564,6 +564,9 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
         mcs.setEnergy(isomorphism.getEnergyScore(0));
         mcs.setFragmentSize(isomorphism.getFragmentSize(0));
         mcs.setStereoScore(isomorphism.getStereoScore(0));
+        if (!isomorphism.isSearchComplete()) {
+            return mcs;
+        }
         MCSSolution cached = mappingcache.putIfAbsent(key, mcs);
         if (cached == mcs) {
             return mcs;

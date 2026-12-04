@@ -1,6 +1,6 @@
 package com.bioinceptionlabs.reactionblast.mapping;
 
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.MCS;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.isomorphism.matchers.IQueryAtomContainer;
@@ -29,7 +29,7 @@ public interface ReactionMappingEngine {
             Algorithm algorithmType,
             AtomMatcher atomMatcher,
             BondMatcher bondMatcher,
-            SearchEngine.McsOptions mcsOptions) throws CDKException;
+            MCS.Options mcsOptions) throws CDKException;
 
     BaseMapping findSubstructure(IAtomContainer query,
             IAtomContainer target,

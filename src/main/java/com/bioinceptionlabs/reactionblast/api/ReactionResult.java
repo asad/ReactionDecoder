@@ -124,7 +124,7 @@ public final class ReactionResult {
      *
      * Use for database indexing, deduplication, and exact-match search.
      *
-     * @return 64-character hex hash string
+     * @return 64-character hexadecimal SHA-256 hash, or {@code EMPTY} if the graph has no nodes
      */
     public String getCanonicalHash() { return canonicalHash; }
 

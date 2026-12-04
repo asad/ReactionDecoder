@@ -25,14 +25,18 @@ jobs:
         distribution: 'temurin'
         cache: 'maven'
 
-    - name: Run benchmark suite
-      run: mvn -B -ntp -P benchmarks -Dtest=GoldenDatasetBenchmarkTest test --file pom.xml
+    - name: Run Golden dataset benchmark
+      run: |
+        for offset in 0 450 900 1350 1800
+        do
+          mvn -B -ntp -P benchmarks '-Dtest=GoldenDatasetBenchmarkTest#benchmarkGoldenDataset' \
+            -Dgolden.skip="$offset" -Dgolden.max=450 \
+            -Dsurefire.reportNameSuffix="golden-$offset" test
+        done
 
     - name: Upload benchmark reports
       if: always()
       uses: actions/upload-artifact@v4
       with:
         name: benchmark-reports
-        path: |
-          target/surefire-reports
-          reports
+        path: target/surefire-reports

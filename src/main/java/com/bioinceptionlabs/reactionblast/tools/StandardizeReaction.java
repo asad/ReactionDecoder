@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 
-import com.bioinception.smsd.core.SMSD;
+import com.bioinception.smsd.core.FingerprintEngine;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IAtomContainerSet;
@@ -235,7 +235,7 @@ public class StandardizeReaction {
             List<long[]> productFPs = new ArrayList<>();
             for (IAtomContainer prod : products.atomContainers()) {
                 try {
-                    productFPs.add(SMSD.circularFingerprintECFP(prod, 2, 256));
+                    productFPs.add(FingerprintEngine.ecfp(prod, 2, 256));
                 } catch (Exception e) {
                     productFPs.add(null);
                 }
@@ -281,12 +281,12 @@ public class StandardizeReaction {
 
                     // Check 3: Tanimoto fingerprint similarity
                     if (!isReagent && !neededForBalance) {
-                        long[] reactantFP = SMSD.circularFingerprintECFP(reactant, 2, 256);
+                        long[] reactantFP = FingerprintEngine.ecfp(reactant, 2, 256);
 
                         double maxSim = 0.0;
                         for (long[] prodFP : productFPs) {
                             if (prodFP != null) {
-                                double sim = SMSD.fingerprintTanimoto(reactantFP, prodFP);
+                                double sim = FingerprintEngine.tanimoto(reactantFP, prodFP);
                                 maxSim = Math.max(maxSim, sim);
                             }
                         }

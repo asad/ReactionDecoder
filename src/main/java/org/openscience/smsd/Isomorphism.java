@@ -23,28 +23,25 @@
  */
 package org.openscience.smsd;
 
-import com.bioinception.smsd.core.ChemOptions;
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.MCS;
 import java.io.Serializable;
-import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
+import org.openscience.cdk.BondRef;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
-import org.openscience.cdk.interfaces.IBond;
 import org.openscience.cdk.isomorphism.matchers.IQueryAtomContainer;
+import org.openscience.cdk.smarts.SmartsPattern;
 import org.openscience.cdk.tools.ILoggingTool;
 import org.openscience.cdk.tools.LoggingToolFactory;
 import org.openscience.smsd.AtomBondMatcher.AtomMatcher;
 import org.openscience.smsd.AtomBondMatcher.BondMatcher;
-import org.openscience.smsd.BaseMapping.Algorithm;
 
 /**
- * Isomorphism adapter that delegates MCS computation to SMSD 3.0.0.
- *
- * Maintains the same public API as the original Isomorphism class
- * but uses the new SMSD 3.0.0 engine for all algorithm work.
+ * Finds maximum common substructures using SMSD. Parsed query predicates use
+ * CDK, whose connected search allows extra bonds outside the common substructure.
  *
  * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
  */
@@ -53,15 +50,16 @@ public final class Isomorphism extends BaseMapping implements Serializable {
     private static final ILoggingTool LOGGER
             = LoggingToolFactory.createLoggingTool(Isomorphism.class);
     static final long serialVersionUID = 0x24845e5c5ae877L;
-    private final Algorithm algorithmType;
-    private final SearchEngine.McsOptions mcsOptions;
+    private final MCS.Options mcsOptions;
+    private boolean searchComplete = true;
+    private boolean subgraph;
 
     /**
      * Initialize query and target molecules and perform MCS search.
      *
      * @param query query mol
      * @param target target mol
-     * @param algorithmType algorithm selection (all delegated to SMSD 3.0.0)
+     * @param algorithmType algorithm selection (retained for compatibility)
      * @param am atom matcher
      * @param bm bond matcher
      * @throws CDKException
@@ -75,14 +73,14 @@ public final class Isomorphism extends BaseMapping implements Serializable {
     }
 
     /**
-     * Initialize query and target molecules with explicit SMSD 6.9.0 MCS flags.
+     * Initialize query and target molecules with explicit MCS search options.
      *
      * @param query query mol
      * @param target target mol
      * @param algorithmType legacy algorithm selector kept for source compatibility
      * @param am atom matcher
      * @param bm bond matcher
-     * @param mcsOptions explicit MCS flags for the unified SMSD 6.9.0 engine
+     * @param mcsOptions MCS objective, connectivity and search limits
      * @throws CDKException
      */
     public Isomorphism(
@@ -91,10 +89,9 @@ public final class Isomorphism extends BaseMapping implements Serializable {
             Algorithm algorithmType,
             AtomMatcher am,
             BondMatcher bm,
-            SearchEngine.McsOptions mcsOptions) throws CDKException {
+            MCS.Options mcsOptions) throws CDKException {
         super(query, target, am, bm);
-        this.algorithmType = algorithmType;
-        this.mcsOptions = buildMcsOptions(algorithmType, mcsOptions);
+        this.mcsOptions = buildMcsOptions(mcsOptions);
         mcsBuilder(super.getQuery(), super.getTarget());
         super.setSubgraph(isSubgraph());
     }
@@ -115,149 +112,148 @@ public final class Isomorphism extends BaseMapping implements Serializable {
     }
 
     /**
-     * Initialize query/target search with explicit SMSD 6.9.0 MCS flags.
+     * Initialize query/target search with explicit MCS search options.
      *
      * @param query query mol
      * @param target target mol
      * @param algorithmType legacy algorithm selector kept for source compatibility
-     * @param mcsOptions explicit MCS flags for the unified SMSD 6.9.0 engine
+     * @param mcsOptions MCS objective, connectivity and search limits
      * @throws CDKException
      */
     public Isomorphism(
             IQueryAtomContainer query,
             IAtomContainer target,
             Algorithm algorithmType,
-            SearchEngine.McsOptions mcsOptions) throws CDKException {
+            MCS.Options mcsOptions) throws CDKException {
         super(query, target, AtomMatcher.forQuery(), BondMatcher.forQuery());
-        this.algorithmType = algorithmType;
-        this.mcsOptions = buildMcsOptions(algorithmType, mcsOptions);
+        this.mcsOptions = buildMcsOptions(mcsOptions);
         mcsBuilder(super.getQuery(), super.getTarget());
         super.setSubgraph(isSubgraph());
     }
 
-    private void mcsBuilder(IAtomContainer mol1, IAtomContainer mol2) throws CDKException {
-        int rAtomCount = mol1.getAtomCount();
-        int pAtomCount = mol2.getAtomCount();
-
-        if (rAtomCount == 1 || pAtomCount == 1) {
-            singleAtomMapping(mol1, mol2);
-        } else {
-            smsdMCSAlgorithm(mol1, mol2);
+    private void mcsBuilder(IAtomContainer query, IAtomContainer target) throws CDKException {
+        if (mcsOptions.timeoutMillis == 0 || Thread.currentThread().isInterrupted()
+                || (mcsOptions.cancellation != null && mcsOptions.cancellation.getAsBoolean())) {
+            searchComplete = false;
+            return;
         }
-    }
+        if (query.getAtomCount() == 0 || target.getAtomCount() == 0) {
+            return;
+        }
+        if (!(query instanceof IQueryAtomContainer)
+                && (query.getAtomCount() == 1 || target.getAtomCount() == 1)) {
+            singleAtomMapping(query, target);
+            return;
+        }
 
-    /**
-     * Delegates MCS computation to SMSD.
-     * First tries a fast substructure check; if that fails, falls back to full MCS.
-     */
-    private void smsdMCSAlgorithm(IAtomContainer mol1, IAtomContainer mol2) throws CDKException {
+        IAtomContainer searchQuery = normalizeForSearch(query);
+        IAtomContainer searchTarget = normalizeForSearch(target);
         try {
-            IAtomContainer searchMol1 = normalizeForSearch(mol1);
-            IAtomContainer searchMol2 = normalizeForSearch(mol2);
-            ChemOptions chemOptions = buildChemOptions();
-            long timeoutMs = mcsOptions.timeoutMs > 0 ? mcsOptions.timeoutMs : 10_000L;
-
-            // Fast substructure check before expensive MCS
-            if (searchMol1.getAtomCount() <= searchMol2.getAtomCount()
-                    && SearchEngine.isSubstructure(searchMol1, searchMol2, chemOptions, timeoutMs)) {
-                List<Map<Integer, Integer>> subResults
-                        = SearchEngine.findAllSubstructures(searchMol1, searchMol2, chemOptions, 1, timeoutMs);
-                if (subResults != null && !subResults.isEmpty()) {
-                    clearMaps();
-                    for (Map<Integer, Integer> mapping : subResults) {
-                        AtomAtomMapping aam = toAtomAtomMapping(mol1, mol2, mapping);
-                        if (!aam.isEmpty()) {
-                            getMCSList().add(aam);
-                        }
-                    }
-                    return;
-                }
+            if (query instanceof IQueryAtomContainer) {
+                searchQueryPredicates(query, target, searchTarget);
+                return;
             }
-
-            // Fall back to full MCS
-            Map<Integer, Integer> mcsResult
-                    = SearchEngine.findMCS(searchMol1, searchMol2, chemOptions, mcsOptions);
-
-            clearMaps();
-            if (mcsResult != null && !mcsResult.isEmpty()) {
-                AtomAtomMapping aam = toAtomAtomMapping(mol1, mol2, mcsResult);
-                if (!aam.isEmpty()) {
-                    getMCSList().add(aam);
-                }
+            var result = MCS.find(searchQuery).withOptions(mcsOptions).match(searchTarget);
+            searchComplete = result.complete() && result.optimal();
+            if (result.found()) {
+                var match = result.matches().getFirst();
+                addMapping(query, target, match.atomMapping());
+                subgraph = match.atomCount() == query.getAtomCount()
+                        && match.bondCount() == query.getBondCount();
             }
-        } catch (Exception e) {
-            LOGGER.error(Level.SEVERE, "Error in SMSD MCS computation", e);
-            throw new CDKException("MCS computation failed: " + e.getMessage(), e);
+        } catch (RuntimeException e) {
+            LOGGER.error(Level.SEVERE, "MCS search failed", e);
+            throw new CDKException("MCS search failed: " + e.getMessage(), e);
         }
     }
 
-    private AtomAtomMapping toAtomAtomMapping(IAtomContainer mol1, IAtomContainer mol2,
-            Map<Integer, Integer> mapping) {
-        AtomAtomMapping aam = new AtomAtomMapping(mol1, mol2);
-        for (Map.Entry<Integer, Integer> entry : mapping.entrySet()) {
-            int qIdx = entry.getKey();
-            int tIdx = entry.getValue();
-            if (qIdx >= 0 && qIdx < mol1.getAtomCount()
-                    && tIdx >= 0 && tIdx < mol2.getAtomCount()) {
-                IAtom qAtom = mol1.getAtom(qIdx);
-                IAtom tAtom = mol2.getAtom(tIdx);
-                if (qAtom != null && tAtom != null) {
-                    aam.put(qAtom, tAtom);
+    private void searchQueryPredicates(IAtomContainer query, IAtomContainer target,
+            IAtomContainer searchTarget) throws CDKException {
+        boolean disconnected = mcsOptions.connectivity == MCS.Connectivity.Fragments;
+        if ((mcsOptions.objective == MCS.Objective.MCES) != disconnected
+                || mcsOptions.atomWeights != null || mcsOptions.nodeLimit > 0
+                || mcsOptions.cancellation != null || !mcsOptions.excludedTargetAtoms.isEmpty()
+                || mcsOptions.maxFragments != Integer.MAX_VALUE
+                || (!disconnected && mcsOptions.minFragmentAtoms != 1)) {
+            throw new CDKException("The requested options are unavailable for an MCS with query predicates");
+        }
+
+        SmartsPattern.prepare(searchTarget);
+        var search = org.openscience.cdk.isomorphism.MCS.find(query)
+                .withTimeout(mcsOptions.timeoutMillis, TimeUnit.MILLISECONDS);
+        if (disconnected) {
+            search = search.withDisconnected(mcsOptions.minFragmentAtoms);
+        }
+        var result = search.search(searchTarget);
+        searchComplete = result.complete();
+        int[] indices = result.mapping();
+        if (indices.length == 0) {
+            return;
+        }
+
+        AtomAtomMapping mapping = new AtomAtomMapping(query, target);
+        for (int queryIndex = 0; queryIndex < indices.length; queryIndex++) {
+            if (indices[queryIndex] >= 0) {
+                mapping.put(query.getAtom(queryIndex), target.getAtom(indices[queryIndex]));
+            }
+        }
+        if (!mapping.isEmpty()) {
+            getMCSList().add(mapping);
+            subgraph = mapping.getCount() == query.getAtomCount()
+                    && queryBondsMatch(query, searchTarget, indices);
+        }
+    }
+
+    private boolean queryBondsMatch(IAtomContainer query, IAtomContainer target, int[] indices) {
+        for (var queryBond : query.bonds()) {
+            int first = indices[query.indexOf(queryBond.getBegin())];
+            int second = indices[query.indexOf(queryBond.getEnd())];
+            var targetBond = target.getBond(target.getAtom(first), target.getAtom(second));
+            if (targetBond == null || !bondMatcher.matches(BondRef.deref(queryBond), targetBond)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void addMapping(IAtomContainer query, IAtomContainer target, Map<Integer, Integer> indices) {
+        AtomAtomMapping mapping = new AtomAtomMapping(query, target);
+        indices.forEach((queryIndex, targetIndex) ->
+                mapping.put(query.getAtom(queryIndex), target.getAtom(targetIndex)));
+        if (!mapping.isEmpty()) {
+            getMCSList().add(mapping);
+        }
+    }
+
+    private void singleAtomMapping(IAtomContainer query, IAtomContainer target) {
+        if (mcsOptions.minFragmentAtoms > 1) {
+            return;
+        }
+        for (IAtom queryAtom : query.atoms()) {
+            for (int targetIndex = 0; targetIndex < target.getAtomCount(); targetIndex++) {
+                if (mcsOptions.excludedTargetAtoms.contains(targetIndex)) {
+                    continue;
+                }
+                IAtom targetAtom = target.getAtom(targetIndex);
+                if (atomMatcher != null ? atomMatcher.matches(queryAtom, targetAtom)
+                        : AtomMatcher.matchSymbol(queryAtom, targetAtom)) {
+                    AtomAtomMapping mapping = new AtomAtomMapping(query, target);
+                    mapping.put(queryAtom, targetAtom);
+                    getMCSList().add(mapping);
                 }
             }
         }
-        return aam;
+        subgraph = query.getAtomCount() == 1 && getMappingCount() > 0;
     }
 
-    /**
-     * Handle single atom mapping directly.
-     */
-    private void singleAtomMapping(IAtomContainer mol1, IAtomContainer mol2) {
-        clearMaps();
-        if (mol1.getAtomCount() >= 1 && mol2.getAtomCount() >= 1) {
-            for (IAtom qAtom : mol1.atoms()) {
-                for (IAtom tAtom : mol2.atoms()) {
-                    if (AtomMatcher.matchSymbol(qAtom, tAtom)) {
-                        AtomAtomMapping aam = new AtomAtomMapping(mol1, mol2);
-                        aam.put(qAtom, tAtom);
-                        getMCSList().add(aam);
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * @return true if query is a subgraph of the target
-     */
     @Override
     public boolean isSubgraph() {
-        if (getMappingCount() == 0) {
-            return false;
-        }
+        return subgraph && getMappingCount() > 0;
+    }
 
-        int sourceAtomCount = getQuery().getAtomCount();
-        int targetAtomCount = getTarget().getAtomCount();
-        List<AtomAtomMapping> mappings = getAllAtomMapping();
-
-        for (AtomAtomMapping mapping : mappings) {
-            float mappingSize = mapping.getCount();
-            if (mappingSize != sourceAtomCount || mappingSize > targetAtomCount) {
-                continue;
-            }
-            if (mappingSize == 1) {
-                return true;
-            }
-
-            List<Map<IBond, IBond>> bondMaps = getAllBondMaps();
-            int mappingIndex = mappings.indexOf(mapping);
-            if (mappingIndex >= 0
-                    && mappingIndex < bondMaps.size()
-                    && bondMaps.get(mappingIndex).size() == getQuery().getBondCount()) {
-                return true;
-            }
-        }
-        return false;
+    @Override
+    public boolean isSearchComplete() {
+        return searchComplete;
     }
 
 }

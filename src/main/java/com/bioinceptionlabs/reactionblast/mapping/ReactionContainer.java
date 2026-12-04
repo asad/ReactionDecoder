@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.FingerprintEngine;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
@@ -1161,7 +1161,7 @@ public class ReactionContainer implements Cloneable, Serializable {
                         Single Atom fingerprints
                          */
                         if (fingerprint_Present_Mol.isEmpty()) {
-                            long[] fp = SearchEngine.pathFingerprint(molecule, 7, 1024);
+                            long[] fp = FingerprintEngine.pathFingerprint(molecule, 7, 1024);
                             fingerprint_Present_Mol = com.bioinceptionlabs.reactionblast.fingerprints.ReactionFingerprinter.longArrayToBitSet(fp);
                         }
                         //Loop for Unique Mol ID Creation

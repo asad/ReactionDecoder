@@ -153,15 +153,15 @@ class Helper extends ChemicalFormatParser {
     }
 
     protected static File generateImage(String canonicalRootPath, IReaction mappedReaction, String reactionID) throws Exception {
-        File file = new File(canonicalRootPath);
-        new ImageGenerator().drawLeftToRightReactionLayout(file, mappedReaction, reactionID);
-        return new File(file.getCanonicalFile(), reactionID + ".png");
+        File output = new File(canonicalRootPath, reactionID + ".png");
+        ImageGenerator.writeReactionCentre(mappedReaction, output);
+        return output;
     }
 
     protected static File generateAAMImage(String canonicalRootPath, IReaction mappedReaction, String reactionID) throws Exception {
-        File file = new File(canonicalRootPath);
-        new ImageGenerator().drawTopToBottomReactionLayout(file, mappedReaction, reactionID);
-        return new File(file.getCanonicalFile(), reactionID + ".png");
+        File output = new File(canonicalRootPath, reactionID + ".png");
+        ImageGenerator.writeAtomMapping(mappedReaction, output);
+        return output;
     }
 
     protected static File writeRXNMappedFile(String canonicalRootPath, IReaction mappedReaction, String name) throws IOException, CDKException {

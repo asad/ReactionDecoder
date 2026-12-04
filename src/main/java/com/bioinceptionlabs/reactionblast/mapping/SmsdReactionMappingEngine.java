@@ -1,6 +1,6 @@
 package com.bioinceptionlabs.reactionblast.mapping;
 
-import com.bioinception.smsd.core.SearchEngine;
+import com.bioinception.smsd.core.MCS;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.isomorphism.matchers.IQueryAtomContainer;
@@ -40,7 +40,7 @@ public final class SmsdReactionMappingEngine implements ReactionMappingEngine {
             Algorithm algorithmType,
             AtomMatcher atomMatcher,
             BondMatcher bondMatcher,
-            SearchEngine.McsOptions mcsOptions) throws CDKException {
+            MCS.Options mcsOptions) throws CDKException {
         return new Isomorphism(query, target, algorithmType, atomMatcher, bondMatcher, mcsOptions);
     }
 

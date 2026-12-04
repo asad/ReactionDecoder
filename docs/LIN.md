@@ -1,0 +1,76 @@
+# Lin Golden dataset benchmark
+
+The Golden dataset from Lin et al. contains 1,851 curated, atom-mapped reactions. The bundled RDF is byte-identical to the authors' published file. [Paper](https://doi.org/10.1002/minf.202100138) · [Dataset archive](https://github.com/Laboratoire-de-Chemoinformatique/Reaction_Data_Cleaning/blob/master/data/golden_dataset.zip)
+
+The RDF SHA-256 is `4e287d49b70791ec30acee6d12babc26a8b7d15bd5730a3a4464e78e43eb74ce`.
+
+## RDT v4.1.0
+
+Local run on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The scorer accepted 1,839 maps, rejected 11 and recorded one mapping error.
+
+| Metric | Result |
+| --- | ---: |
+| Reactions with a valid map | 1,839 / 1,851 (99.35%) |
+| Reference atom pairs covered | 39,336 / 41,320 (95.20%) |
+| Reference atom pairs matched | 31,233 / 41,320 (75.59%) |
+| Exact atom mapping | 435 / 1,851 (23.50%) |
+| Exact molecule correspondence | 1,534 / 1,851 (82.87%) |
+| Exact bond-change agreement | 981 / 1,851 (53.00%) |
+| Exact reaction-centre agreement | 1,047 / 1,851 (56.56%) |
+
+The mapper receives each reaction with its reference atom labels removed. The scorer uses component and atom positions in the original structures. It compares bond formations, cleavages and order changes after translating product atom positions through each map. The bond-change score excludes bonds with an unmapped endpoint.
+
+A valid mapping is a non-empty, one-to-one correspondence between atoms of the same element. A partial mapping can pass this check. Exact atom mapping requires the same set of atom pairs. Symmetry-equivalent assignments can differ in the positional scores. Reaction-level rates use all 1,851 reactions as the denominator. Atom-pair rates use all reference pairs.
+
+## Published benchmarks
+
+Grandjean et al. (October 2026) compare single mappings using symmetry-aware reaction-graph agreement on 1,758 curated Golden reactions. [Digital Discovery, Table 1](https://doi.org/10.1039/d6dd00425c)
+
+| Mapper | Reaction-graph agreement |
+| --- | ---: |
+| RXNMapper-v2 | 89.12% |
+| LocalMapper | 89.02% |
+| RXNMapper-P | 88.23% |
+| RXNMapper | 86.42% |
+
+Zou et al. (November 2026 preprint) test whether the reference is present in each mapper’s output for all 1,851 Golden reactions. MAPPA returns families of mappings and SLAP can return multiple candidates. [MAPPA, Table 4](https://arxiv.org/html/2611.25052v1#S5.T4) · [Comparator versions](https://github.com/yunhzou/MAPPA-AAM/blob/main/reports/golden_competitors_20260908/README.md)
+
+| Mapper | Output | Reference recovery |
+| --- | --- | ---: |
+| MAPPA, one seed | Mapping families | 99.03% |
+| MAPPA, ten seeds | Mapping families | 99.51% |
+| SLAP, default binary search | Candidates | 85.95% |
+| LocalMapper 0.1.5 | Single mapping | 86.71% |
+| Chython 2.18 | Single mapping | 84.33% |
+| RXNMapper 0.4.3 | Single mapping | 83.58% |
+| RDT v4.0.0 | Single mapping | 55.65% |
+| Indigo 1.46.0 | Single mapping | 37.39% |
+
+### Further studies on the Golden dataset
+
+- Lin et al. (2022) compare condensed graphs of reaction for RXNMapper, RDTool, ChemAxon, Indigo and NameRXN on the original set. The paper lists the original and optimised RDTool as distinct versions. [Molecular Informatics, Table 1](https://doi.org/10.1002/minf.202100138)
+- Chen et al. (2024) evaluate LocalMapper, RXNMapper and GraphormerMapper on 1,758 curated Golden reactions. [Nature Communications, Table 2](https://doi.org/10.1038/s41467-024-46364-y)
+- Astero and Rousu (2025) report symmetry-aware whole-reaction agreement for SAMMNet and RXNMapper on the Golden dataset. [Journal of Cheminformatics](https://doi.org/10.1186/s13321-025-01030-3)
+- Phan et al. (2026) report Golden results for RXNMapper, Graphormer, LocalMapper and RDTool under the SynRXN evaluation. [Scientific Data, Table 5](https://doi.org/10.1038/s41597-026-07260-w)
+
+## Reproduce the open-source RDT run
+
+Run ranges in separate JVMs to keep memory use within the default heap.
+
+```sh
+for offset in 0 450 900 1350 1800
+do
+  mvn -P benchmarks '-Dtest=GoldenDatasetBenchmarkTest#benchmarkGoldenDataset' \
+    -Dgolden.skip="$offset" -Dgolden.max=450 \
+    -Dgolden.results="target/lin-rdt-$offset.tsv" test || exit
+done
+```
+
+## Score another mapper
+
+Export UTF-8 TSV with the columns `case_id`, `status` and `atom_pairs`. Use `GOLDEN_1` through `GOLDEN_1851` in RDF order. The status is `mapped`, `no-map` or `error`. Mapped rows contain semicolon-separated pairs such as `R:0:0=P:0:1;R:0:1=P:0:0`. Component and atom positions are zero-based within each reaction side. Use an empty third column when a case has no mapping.
+
+```sh
+mvn -P benchmarks '-Dtest=GoldenDatasetBenchmarkTest#benchmarkGoldenDataset' \
+  -Dgolden.externalMappings=predictions.tsv -Dgolden.results=target/lin-external.tsv test
+```

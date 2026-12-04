@@ -4,8 +4,6 @@
  */
 package com.bioinceptionlabs.reactionblast.tools;
 
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Maps;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -40,7 +38,6 @@ import javax.vecmath.Point2d;
 import javax.vecmath.Point3d;
 import org.openscience.cdk.CDKConstants;
 import org.openscience.cdk.config.Elements;
-import org.openscience.cdk.config.IsotopeFactory;
 import org.openscience.cdk.config.Isotopes;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtom;
@@ -131,7 +128,7 @@ public final class ChemicalFileIO {
 
             int[] valences = new int[n];
 
-            Map<IAtom, Integer> atomToIndex = Maps.newHashMapWithExpectedSize(n);
+            Map<IAtom, Integer> atomToIndex = HashMap.newHashMap(n);
             for (IAtom atom : container.atoms()) {
                 atomToIndex.put(atom, atomToIndex.size());
             }
@@ -2615,9 +2612,6 @@ public final class ChemicalFileIO {
         private BooleanIOSetting interpretHydrogenIsotopes;
         private BooleanIOSetting addStereoElements;
 
-        // Pattern to remove trailing space (String.trim() will remove leading space, which we don't want)
-        private static final Pattern TRAILING_SPACE = Pattern.compile("\\s+$");
-
         /**
          * Delimits Structure-Data (SD) Files.
          */
@@ -2626,9 +2620,7 @@ public final class ChemicalFileIO {
         /**
          * Valid pseudo labels.
          */
-        private static final Set<String> PSEUDO_LABELS = ImmutableSet.<String>builder().add("*").add("A").add("Q")
-                .add("L").add("LP").add("R") // XXX: not in spec
-                .add("R#").build();
+        private static final Set<String> PSEUDO_LABELS = Set.of("*", "A", "Q", "L", "LP", "R", "R#");
 
         public MDLV2000Reader() {
             this(new StringReader(""));
@@ -3104,27 +3096,6 @@ public final class ChemicalFileIO {
             }
         }
 
-        private void fixHydrogenIsotopes(IAtomContainer molecule, IsotopeFactory isotopeFactory) {
-            for (IAtom atom : AtomContainerManipulator.getAtomArray(molecule)) {
-                if (atom instanceof IPseudoAtom) {
-                    IPseudoAtom pseudo = (IPseudoAtom) atom;
-                    if ("D".equals(pseudo.getLabel())) {
-                        IAtom newAtom = molecule.getBuilder().newInstance(IAtom.class, atom);
-                        newAtom.setSymbol("H");
-                        newAtom.setAtomicNumber(1);
-                        isotopeFactory.configure(newAtom, isotopeFactory.getIsotope("H", 2));
-                        AtomContainerManipulator.replaceAtomByAtom(molecule, atom, newAtom);
-                    } else if ("T".equals(pseudo.getLabel())) {
-                        IAtom newAtom = molecule.getBuilder().newInstance(IAtom.class, atom);
-                        newAtom.setSymbol("H");
-                        newAtom.setAtomicNumber(1);
-                        isotopeFactory.configure(newAtom, isotopeFactory.getIsotope("H", 3));
-                        AtomContainerManipulator.replaceAtomByAtom(molecule, atom, newAtom);
-                    }
-                }
-            }
-        }
-
         @Override
         public void close() throws IOException {
             input.close();
@@ -3143,17 +3114,6 @@ public final class ChemicalFileIO {
             getSettings().forEach((setting) -> {
                 fireIOSettingQuestion(setting);
             });
-        }
-
-        private String removeNonDigits(String input) {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < input.length(); i++) {
-                char inputChar = input.charAt(i);
-                if (Character.isDigit(inputChar)) {
-                    sb.append(inputChar);
-                }
-            }
-            return sb.toString();
         }
 
         IAtom readAtomFast(String line, IChemObjectBuilder builder, int lineNum) throws CDKException, IOException {
@@ -3919,7 +3879,7 @@ public final class ChemicalFileIO {
          * @return the symbol is a valid pseudo element
          */
         static boolean isPseudoElement(final String symbol) {
-            return PSEUDO_LABELS.contains(symbol);
+            return symbol != null && PSEUDO_LABELS.contains(symbol);
         }
 
         /**
@@ -4169,445 +4129,6 @@ public final class ChemicalFileIO {
                 pseudoAtom.setLabel(label);
                 // XXX: would be faster to track all replacements and do it all in one
                 AtomContainerManipulator.replaceAtomByAtom(container, atom, pseudoAtom);
-            }
-        }
-
-        /**
-         * Reads an atom from the input allowing for non-standard formatting (i.e
-         * truncated lines) and chemical shifts.
-         *
-         * @param line input line
-         * @param builder chem object builder
-         * @param linecount the current line count
-         * @return an atom to add to a container
-         * @throws CDKException a CDK error occurred
-         * @throws IOException the isotopes file could not be read
-         */
-        @SuppressWarnings("deprecation")
-        private IAtom readAtomSlow(String line, IChemObjectBuilder builder, int linecount) throws CDKException, IOException {
-            IAtom atom;
-            Matcher trailingSpaceMatcher = TRAILING_SPACE.matcher(line);
-            if (trailingSpaceMatcher.find()) {
-                handleError("Trailing space found", linecount, trailingSpaceMatcher.start(), trailingSpaceMatcher.end());
-                line = trailingSpaceMatcher.replaceAll("");
-            }
-            double x = Double.parseDouble(line.substring(0, 10).trim());
-            double y = Double.parseDouble(line.substring(10, 20).trim());
-            double z = Double.parseDouble(line.substring(20, 30).trim());
-
-            String element = line.substring(31, Math.min(line.length(), 34)).trim();
-            if (line.length() < 34) {
-                handleError("Element atom type does not follow V2000 format type should of length three"
-                        + " and padded with space if required", linecount, 31, 34);
-            }
-
-            LOGGER.debug("Atom type: ", element);
-            IsotopeFactory isotopeFactory = Isotopes.getInstance();
-            if (isotopeFactory.isElement(element)) {
-                atom = isotopeFactory.configure(builder.newInstance(IAtom.class, element));
-            } else if ("A".equals(element)) {
-                atom = builder.newInstance(IPseudoAtom.class, element);
-            } else if ("Q".equals(element)) {
-                atom = builder.newInstance(IPseudoAtom.class, element);
-            } else if ("*".equals(element)) {
-                atom = builder.newInstance(IPseudoAtom.class, element);
-            } else if ("LP".equals(element)) {
-                atom = builder.newInstance(IPseudoAtom.class, element);
-            } else if ("L".equals(element)) {
-                atom = builder.newInstance(IPseudoAtom.class, element);
-            } else if (element.equals("R") || (element.length() > 0 && element.charAt(0) == 'R')) {
-                LOGGER.debug("Atom ", element, " is not an regular element. Creating a PseudoAtom.");
-                //check if the element is R
-                String[] rGroup = element.split("^R");
-                if (rGroup.length > 1) {
-                    try {
-                        element = "R" + Integer.valueOf(rGroup[(rGroup.length - 1)]);
-                        atom = builder.newInstance(IPseudoAtom.class, element);
-
-                    } catch (Exception ex) {
-                        // This happens for atoms labeled "R#".
-                        // The Rnumber may be set later on, using RGP line
-                        atom = builder.newInstance(IPseudoAtom.class, "R");
-                    }
-                } else {
-                    atom = builder.newInstance(IPseudoAtom.class, element);
-                }
-            } else {
-                handleError("Invalid element type. Must be an existing " + "element, or one in: A, Q, L, LP, *.",
-                        linecount, 32, 35);
-                atom = builder.newInstance(IPseudoAtom.class, element);
-                atom.setSymbol(element);
-            }
-
-            // store as 3D for now, convert to 2D (if totalZ == 0.0) later
-            atom.setPoint3d(new Point3d(x, y, z));
-
-            // parse further fields
-            if (line.length() >= 36) {
-                String massDiffString = line.substring(34, 36).trim();
-                LOGGER.debug("Mass difference: ", massDiffString);
-                if (!(atom instanceof IPseudoAtom)) {
-                    try {
-                        int massDiff = Integer.parseInt(massDiffString);
-                        if (massDiff != 0) {
-                            IIsotope major = Isotopes.getInstance().getMajorIsotope(element);
-                            atom.setMassNumber(major.getMassNumber() + massDiff);
-                        }
-                    } catch (NumberFormatException | IOException exception) {
-                        handleError("Could not parse mass difference field.", linecount, 35, 37, exception);
-                    }
-                } else {
-                    LOGGER.error("Cannot set mass difference for a non-element!");
-                }
-            } else {
-                handleError("Mass difference is missing", linecount, 34, 36);
-            }
-
-            // set the stereo partiy
-            Integer parity = line.length() > 41 ? Character.digit(line.charAt(41), 10) : 0;
-            atom.setStereoParity(parity);
-
-            if (line.length() >= 51) {
-                String valenceString = removeNonDigits(line.substring(48, 51));
-                LOGGER.debug("Valence: ", valenceString);
-                if (!(atom instanceof IPseudoAtom)) {
-                    try {
-                        int valence = Integer.parseInt(valenceString);
-                        if (valence != 0) {
-                            //15 is defined as 0 in mol files
-                            if (valence == 15) {
-                                atom.setValency(0);
-                            } else {
-                                atom.setValency(valence);
-                            }
-                        }
-                    } catch (Exception exception) {
-                        handleError("Could not parse valence information field", linecount, 49, 52, exception);
-                    }
-                } else {
-                    LOGGER.error("Cannot set valence information for a non-element!");
-                }
-            }
-
-            if (line.length() >= 39) {
-                String chargeCodeString = line.substring(36, 39).trim();
-                LOGGER.debug("Atom charge code: ", chargeCodeString);
-                int chargeCode = Integer.parseInt(chargeCodeString);
-                if (chargeCode == 0) {
-                    // uncharged species
-                } else if (chargeCode == 1) {
-                    atom.setFormalCharge(+3);
-                } else if (chargeCode == 2) {
-                    atom.setFormalCharge(+2);
-                } else if (chargeCode == 3) {
-                    atom.setFormalCharge(+1);
-                } else if (chargeCode == 4) {
-                } else if (chargeCode == 5) {
-                    atom.setFormalCharge(-1);
-                } else if (chargeCode == 6) {
-                    atom.setFormalCharge(-2);
-                } else if (chargeCode == 7) {
-                    atom.setFormalCharge(-3);
-                }
-            } else {
-                handleError("Atom charge is missing", linecount, 36, 39);
-            }
-
-            try {
-                // read the mmm field as position 61-63
-                String reactionAtomIDString = line.substring(60, 63).trim();
-                LOGGER.debug("Parsing mapping id: ", reactionAtomIDString);
-                try {
-                    int reactionAtomID = Integer.parseInt(reactionAtomIDString);
-                    if (reactionAtomID != 0) {
-                        atom.setProperty(CDKConstants.ATOM_ATOM_MAPPING, reactionAtomID);
-                    }
-                } catch (Exception exception) {
-                    LOGGER.error("Mapping number ", reactionAtomIDString, " is not an integer.");
-                    LOGGER.debug(exception);
-                }
-            } catch (Exception exception) {
-                // older mol files don't have all these fields...
-                LOGGER.warn("A few fields are missing. Older MDL MOL file?");
-            }
-
-            //shk3: This reads shifts from after the molecule. I don't think this is an official format, but I saw it frequently 80=>78 for alk
-            if (line.length() >= 78) {
-                double shift = Double.parseDouble(line.substring(69, 80).trim());
-                atom.setProperty("first shift", shift);
-            }
-            if (line.length() >= 87) {
-                double shift = Double.parseDouble(line.substring(79, 87).trim());
-                atom.setProperty("second shift", shift);
-            }
-
-            return atom;
-        }
-
-        /**
-         * Read a bond line from an MDL V2000 molfile bond block (slow). The
-         * explicit valence is also modified.
-         *
-         * @param line the input from the bond block
-         * @param builder chem object builder
-         * @param atoms array of atoms
-         * @param explicitValence stores the explicit valence of each atom (bond
-         * order sum)
-         * @param linecount the current line count
-         * @return a new bond
-         * @throws CDKException the bond line could not be parsed
-         */
-        @SuppressWarnings("deprecation")
-        private IBond readBondSlow(String line, IChemObjectBuilder builder, IAtom[] atoms, int[] explicitValence,
-                int linecount) throws CDKException {
-            int atom1 = Integer.parseInt(line.substring(0, 3).trim());
-            int atom2 = Integer.parseInt(line.substring(3, 6).trim());
-            int order = Integer.parseInt(line.substring(6, 9).trim());
-            IBond.Stereo stereo = null;
-            if (line.length() >= 12) {
-                int mdlStereo = line.length() > 12 ? Integer.parseInt(line.substring(9, 12).trim()) : Integer.parseInt(line
-                        .substring(9).trim());
-                if (mdlStereo == 1) {
-                    // MDL up bond
-                    stereo = IBond.Stereo.UP;
-                } else if (mdlStereo == 6) {
-                    // MDL down bond
-                    stereo = IBond.Stereo.DOWN;
-                } else if (mdlStereo == 0) {
-                    if (order == 2) {
-                        // double bond stereo defined by coordinates
-                        stereo = IBond.Stereo.E_Z_BY_COORDINATES;
-                    } else {
-                        // bond has no stereochemistry
-                        stereo = IBond.Stereo.NONE;
-                    }
-                } else if (mdlStereo == 3 && order == 2) {
-                    // unknown E/Z stereochemistry
-                    stereo = IBond.Stereo.E_OR_Z;
-                } else if (mdlStereo == 4) {
-                    //MDL bond undefined
-                    stereo = IBond.Stereo.UP_OR_DOWN;
-                }
-            } else {
-                handleError("Missing expected stereo field at line: ", linecount, 10, 12);
-            }
-            if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("Bond: " + atom1 + " - " + atom2 + "; order " + order);
-            }
-            // interpret CTfile's special bond orders
-            IAtom a1 = atoms[atom1 - 1];
-            IAtom a2 = atoms[atom2 - 1];
-            IBond newBond;
-            if (order >= 1 && order <= 3) {
-                IBond.Order cdkOrder = IBond.Order.SINGLE;
-                if (order == 2) {
-                    cdkOrder = IBond.Order.DOUBLE;
-                }
-                if (order == 3) {
-                    cdkOrder = IBond.Order.TRIPLE;
-                }
-                if (stereo != null) {
-                    newBond = builder.newInstance(IBond.class, a1, a2, cdkOrder, stereo);
-                } else {
-                    newBond = builder.newInstance(IBond.class, a1, a2, cdkOrder);
-                }
-                explicitValence[atom1 - 1] += cdkOrder.numeric();
-                explicitValence[atom2 - 1] += cdkOrder.numeric();
-            } else if (order == 4) {
-                // aromatic bond
-                if (stereo != null) {
-                    newBond = builder.newInstance(IBond.class, a1, a2, IBond.Order.UNSET, stereo);
-                } else {
-                    newBond = builder.newInstance(IBond.class, a1, a2, IBond.Order.UNSET);
-                }
-                // mark both atoms and the bond as aromatic and raise the SINGLE_OR_DOUBLE-flag
-                newBond.setFlag(CDKConstants.SINGLE_OR_DOUBLE, true);
-                newBond.setIsAromatic(true);
-                a1.setIsAromatic(true);
-                a2.setIsAromatic(true);
-                explicitValence[atom1 - 1] = explicitValence[atom2 - 1] = Integer.MIN_VALUE;
-            } else {
-                newBond = new QueryBond(builder);
-                IAtom[] bondAtoms = {a1, a2};
-                newBond.setAtoms(bondAtoms);
-                switch (order) {
-                    case 5:
-                        ((QueryBond) newBond).getExpression()
-                                .setPrimitive(Expr.Type.SINGLE_OR_DOUBLE);
-                        break;
-                    case 6:
-                        ((QueryBond) newBond).getExpression()
-                                .setPrimitive(Expr.Type.SINGLE_OR_AROMATIC);
-                        break;
-                    case 7:
-                        ((QueryBond) newBond).getExpression()
-                                .setPrimitive(Expr.Type.DOUBLE_OR_AROMATIC);
-                        break;
-                    case 8:
-                        ((QueryBond) newBond).getExpression()
-                                .setPrimitive(Expr.Type.TRUE);
-                        break;
-                }
-                newBond.setStereo(stereo);
-                explicitValence[atom1 - 1] = explicitValence[atom2 - 1] = Integer.MIN_VALUE;
-            }
-            return newBond;
-        }
-
-        /**
-         * Read the properties from the V2000 block (slow).
-         *
-         * @param input input source
-         * @param container the container with the atoms / bonds loaded
-         * @param nAtoms the number of atoms in the atom block
-         * @param linecount the line count
-         * @throws IOException internal low-level error
-         * @throws CDKException the properties block could not be parsed
-         */
-        private void readPropertiesSlow(BufferedReader input, IAtomContainer container, int nAtoms, int linecount)
-                throws IOException, CDKException {
-            LOGGER.info("Reading property block");
-            String line;
-            while (true) {
-                line = input.readLine();
-                linecount++;
-                if (line == null) {
-                    handleError("The expected property block is missing!", linecount, 0, 0);
-                }
-                if (line.startsWith("M  END")) {
-                    break;
-                }
-
-                boolean lineRead = false;
-                if (line.startsWith("M  CHG")) {
-                    // FIXME: if this is encountered for the first time, all
-                    // atom charges should be set to zero first!
-                    int infoCount = Integer.parseInt(line.substring(6, 9).trim());
-                    StringTokenizer st = new StringTokenizer(line.substring(9));
-                    for (int i = 1; i <= infoCount; i++) {
-                        String token = st.nextToken();
-                        int atomNumber = Integer.parseInt(token.trim());
-                        token = st.nextToken();
-                        int charge = Integer.parseInt(token.trim());
-                        container.getAtom(atomNumber - 1).setFormalCharge(charge);
-                    }
-                } else if (line.matches("A\\s{1,4}\\d+")) {
-                    // Reads the pseudo atom property from the mol file
-
-                    // The atom number of the to replaced atom
-                    int aliasAtomNumber = Integer.parseInt(line.replaceFirst("A\\s{1,4}", ""));
-                    String alias = input.readLine();
-                    linecount++;
-                    IAtom aliasAtom = container.getAtom(aliasAtomNumber - 1);
-
-                    // skip if already a pseudoatom
-                    if (aliasAtom instanceof IPseudoAtom) {
-                        ((IPseudoAtom) aliasAtom).setLabel(alias);
-                        continue;
-                    }
-
-                    IAtom newPseudoAtom = container.getBuilder().newInstance(IPseudoAtom.class, alias);
-                    if (aliasAtom.getPoint2d() != null) {
-                        newPseudoAtom.setPoint2d(aliasAtom.getPoint2d());
-                    }
-                    if (aliasAtom.getPoint3d() != null) {
-                        newPseudoAtom.setPoint3d(aliasAtom.getPoint3d());
-                    }
-                    AtomContainerManipulator.replaceAtomByAtom(container, aliasAtom, newPseudoAtom);
-                } else if (line.startsWith("M  ISO")) {
-                    try {
-                        String countString = line.substring(6, 10).trim();
-                        int infoCount = Integer.parseInt(countString);
-                        StringTokenizer st = new StringTokenizer(line.substring(10));
-                        for (int i = 1; i <= infoCount; i++) {
-                            int atomNumber = Integer.parseInt(st.nextToken().trim());
-                            int absMass = Integer.parseInt(st.nextToken().trim());
-                            if (absMass != 0) {
-                                IAtom isotope = container.getAtom(atomNumber - 1);
-                                isotope.setMassNumber(absMass);
-                            }
-                        }
-                    } catch (NumberFormatException exception) {
-                        String error = "Error (" + exception.getMessage() + ") while parsing line " + linecount + ": "
-                                + line + " in property block.";
-                        LOGGER.error(error);
-                        handleError("NumberFormatException in isotope information.", linecount, 7, 11, exception);
-                    }
-                } else if (line.startsWith("M  RAD")) {
-                    try {
-                        String countString = line.substring(6, 9).trim();
-                        int infoCount = Integer.parseInt(countString);
-                        StringTokenizer st = new StringTokenizer(line.substring(9));
-                        for (int i = 1; i <= infoCount; i++) {
-                            int atomNumber = Integer.parseInt(st.nextToken().trim());
-                            int rad = Integer.parseInt(st.nextToken().trim());
-                            MDLV2000Writer.SPIN_MULTIPLICITY spin = MDLV2000Writer.SPIN_MULTIPLICITY.None;
-                            if (rad > 0) {
-                                IAtom radical = container.getAtom(atomNumber - 1);
-                                spin = MDLV2000Writer.SPIN_MULTIPLICITY.ofValue(rad);
-                                for (int j = 0; j < spin.getSingleElectrons(); j++) {
-                                    container.addSingleElectron(container.getBuilder().newInstance(ISingleElectron.class,
-                                            radical));
-                                }
-                            }
-                        }
-                    } catch (NumberFormatException exception) {
-                        String error = "Error (" + exception.getMessage() + ") while parsing line " + linecount + ": "
-                                + line + " in property block.";
-                        LOGGER.error(error);
-                        handleError("NumberFormatException in radical information", linecount, 7, 10, exception);
-                    }
-                } else if (line.startsWith("G  ")) {
-                    try {
-                        String atomNumberString = line.substring(3, 6).trim();
-                        int atomNumber = Integer.parseInt(atomNumberString);
-                        //String whatIsThisString = line.substring(6,9).trim();
-
-                        String atomName = input.readLine();
-
-                        // convert Atom into a PseudoAtom
-                        IAtom prevAtom = container.getAtom(atomNumber - 1);
-                        IPseudoAtom pseudoAtom = container.getBuilder().newInstance(IPseudoAtom.class, atomName);
-                        if (prevAtom.getPoint2d() != null) {
-                            pseudoAtom.setPoint2d(prevAtom.getPoint2d());
-                        }
-                        if (prevAtom.getPoint3d() != null) {
-                            pseudoAtom.setPoint3d(prevAtom.getPoint3d());
-                        }
-                        AtomContainerManipulator.replaceAtomByAtom(container, prevAtom, pseudoAtom);
-                    } catch (NumberFormatException exception) {
-                        String error = "Error (" + exception.toString() + ") while parsing line " + linecount + ": " + line
-                                + " in property block.";
-                        LOGGER.error(error);
-                        handleError("NumberFormatException in group information", linecount, 4, 7, exception);
-                    }
-                } else if (line.startsWith("M  RGP")) {
-                    StringTokenizer st = new StringTokenizer(line);
-                    //Ignore first 3 tokens (overhead).
-                    st.nextToken();
-                    st.nextToken();
-                    st.nextToken();
-                    //Process the R group numbers as defined in RGP line.
-                    while (st.hasMoreTokens()) {
-                        Integer position = Integer.valueOf(st.nextToken());
-                        int rNumber = Integer.valueOf(st.nextToken());
-                        // the container may have already had atoms before the new atoms were read
-                        int index = container.getAtomCount() - nAtoms + position - 1;
-                        IPseudoAtom pseudoAtom = (IPseudoAtom) container.getAtom(index);
-                        if (pseudoAtom != null) {
-                            pseudoAtom.setLabel("R" + rNumber);
-                        }
-                    }
-                }
-                if (line.startsWith("V  ")) {
-                    Integer atomNumber = Integer.valueOf(line.substring(3, 6).trim());
-                    IAtom atomWithComment = container.getAtom(atomNumber - 1);
-                    atomWithComment.setProperty(CDKConstants.COMMENT, line.substring(7));
-                }
-
-                if (!lineRead) {
-                    LOGGER.warn("Skipping line in property block: ", line);
-                }
             }
         }
 

@@ -31,16 +31,13 @@ import com.bioinceptionlabs.reactionblast.mechanism.ReactionMechanismTool;
 import com.bioinceptionlabs.reactionblast.tools.StandardizeReaction;
 
 /**
- * Simple, clean public API for Reaction Decoder Tool.
+ * Maps and compares reactions given as SMILES.
  *
  * <pre>
- * // Map a reaction from SMILES
  * ReactionResult result = RDT.map("CC(=O)O.OCC>>CC(=O)OCC.O");
- *
- * // Check results
- * System.out.println(result.getBondChanges());    // [C-O, O-H, C=O, ...]
- * System.out.println(result.getMappedSmiles());    // mapped SMILES
- * System.out.println(result.getBondChangeCount()); // number of bond changes
+ * System.out.println(result.getMappedSmiles());
+ * System.out.println(result.getFormedCleavedBonds());
+ * System.out.println(result.getTotalBondChanges());
  * </pre>
  *
  * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>

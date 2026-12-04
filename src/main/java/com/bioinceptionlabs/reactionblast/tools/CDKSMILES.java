@@ -22,11 +22,9 @@ import java.io.IOException;
 import static java.util.logging.Level.SEVERE;
 
 import static org.openscience.cdk.CDKConstants.ATOM_ATOM_MAPPING;
-import org.openscience.cdk.PseudoAtom;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
-import org.openscience.cdk.interfaces.IPseudoAtom;
 import static org.openscience.cdk.smiles.CanonSmiAdapter.create;
 import org.openscience.cdk.tools.ILoggingTool;
 import static org.openscience.cdk.tools.LoggingToolFactory.createLoggingTool;
@@ -77,46 +75,6 @@ public class CDKSMILES {
         } catch (IOException ex) {
             LOGGER.error(SEVERE, null, ex);
         }
-//        /*
-//         Chemaxon based unique SMILES generator for debugging
-//         */
-//        try {
-//            chemaxon.struc.Molecule chemAxonMolecule = uk.ac.ebi.tools.chemaxonhandler.CDKChemaxonIOConveter.getChemAxonMolecule(molecule);
-//            /*
-//             * Set Absolute stereo function
-//             */
-//            chemAxonMolecule.setAbsStereo(true);
-//
-//            /*
-//             * check valences must before hydrogenize to calculate implicit H
-//             *
-//             */
-//            chemAxonMolecule.valenceCheck();
-//
-//            /*
-//             * check Hybridization must before hydrogenize to calculate implicit H
-//             *
-//             */
-//            chemAxonMolecule.calcHybridization();
-//            /*
-//             * check aromaticity must before hydrogenize to calculate implicit H
-//             *
-//             */
-//            chemAxonMolecule.aromatize();
-//            return chemaxon.formats.MolExporter.exportToFormat(chemAxonMolecule, "smiles:au");
-//        } catch (Exception ex) {
-//            Logger.LOGGER.error(Level.SEVERE, null, ex);
-//        }
-
         return smiles;
-    }
-
-    private boolean isPseudoAtoms() {
-        for (IAtom atoms : molecule.atoms()) {
-            if (atoms instanceof IPseudoAtom || atoms instanceof PseudoAtom) {
-                return true;
-            }
-        }
-        return false;
     }
 }
