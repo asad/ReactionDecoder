@@ -21,36 +21,42 @@ package com.bioinceptionlabs.reactionblast.mapping.algorithm;
 import java.io.IOException;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.logging.Level;
 import static java.util.logging.Level.SEVERE;
 import static java.util.logging.Level.WARNING;
 import java.util.logging.Logger;
 import static java.lang.Double.MAX_VALUE;
 import static java.lang.Double.MIN_VALUE;
-import java.text.DecimalFormat;
-import java.text.NumberFormat;
 
 import org.openscience.cdk.AtomContainer;
 import org.openscience.cdk.exception.CDKException;
+import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.interfaces.IBond;
+import org.openscience.cdk.interfaces.IDoubleBondStereochemistry;
+import org.openscience.cdk.interfaces.IStereoElement;
+import org.openscience.cdk.interfaces.ITetrahedralChirality;
+import org.openscience.cdk.isomorphism.AtomMatcher;
+import org.openscience.cdk.isomorphism.BondMatcher;
+import org.openscience.cdk.isomorphism.Pattern;
+import org.openscience.cdk.isomorphism.VentoFoggia;
+import org.openscience.cdk.isomorphism.matchers.IQueryAtom;
+import org.openscience.cdk.isomorphism.matchers.IQueryBond;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
 import org.openscience.cdk.smiles.SmilesParser;
 import org.openscience.cdk.tools.ILoggingTool;
 import static org.openscience.cdk.tools.LoggingToolFactory.createLoggingTool;
-import static org.openscience.cdk.tools.manipulator.AtomContainerManipulator.getTotalFormalCharge;
 import static org.openscience.smsd.ExtAtomContainerManipulator.removeHydrogens;
 import static org.openscience.smsd.ExtAtomContainerManipulator.Utility.isMatch;
-import org.openscience.smsd.BaseMapping;
-import org.openscience.smsd.AtomBondMatcher;
-import org.openscience.smsd.AtomBondMatcher.AtomMatcher;
-import org.openscience.smsd.AtomBondMatcher.BondMatcher;
-import com.bioinceptionlabs.reactionblast.mapping.ReactionMappingEngine;
+import org.openscience.smsd.AtomAtomMapping;
+import com.bioinceptionlabs.reactionblast.mapping.BestMatch;
 import com.bioinceptionlabs.reactionblast.mapping.ReactionContainer;
-import com.bioinceptionlabs.reactionblast.mapping.SmsdReactionMappingEngine;
 import com.bioinceptionlabs.reactionblast.legacy.EBIMatrix;
 
 /**
@@ -69,9 +75,6 @@ interface IResult {
  * @author Syed Asad Rahman <asad.rahman@bioinceptionlabs.com>
  */
 public final class MappingChecks {
-
-    private static final ReactionMappingEngine MAPPING_ENGINE
-            = SmsdReactionMappingEngine.getInstance();
 
     private MappingChecks() { /* utility class */ }
 
@@ -505,11 +508,6 @@ public final class MappingChecks {
             rowSize = mHolder.getCliqueMatrix().getRowDimension();
             colSize = mHolder.getCliqueMatrix().getColumnDimension();
             this.flagMatrix = new boolean[rowSize][colSize];
-            for (int i = 0; i < rowSize; i++) {
-                for (int j = 0; j < colSize; j++) {
-                    this.flagMatrix[i][j] = false;
-                }
-            }
             try {
                 PhaseOneMatcher();
                 SubAndCompleteFlag = PhaseTwoMatcher();
@@ -634,11 +632,6 @@ public final class MappingChecks {
         private void PhaseOneMatcher() throws IOException, CDKException {
             this.flagMatrix = new boolean[rowSize][colSize];
             for (int i = 0; i < rowSize; i++) {
-                for (int j = 0; j < colSize; j++) {
-                    this.flagMatrix[i][j] = false;
-                }
-            }
-            for (int i = 0; i < rowSize; i++) {
                 IAtomContainer ac1 = this.mHolder.getReactionContainer().getEduct(i);
                 for (int j = 0; j < colSize; j++) {
                     IAtomContainer ac2 = this.mHolder.getReactionContainer().getProduct(j);
@@ -715,89 +708,6 @@ public final class MappingChecks {
         @Override
         public Holder getUpdatedHolder() { return updatedHolder; }
 
-        static void printSimMatrix(Holder mh) {
-            ReactionContainer reactionStructureInformationContainer = mh.getReactionContainer();
-            LOGGER.debug("");
-            LOGGER.debug("********* MATRIX **********");
-            try {
-                NumberFormat format = new DecimalFormat("0.00");
-                String result;
-                LOGGER.debug("Similarity Matrix");
-                LOGGER.debug("\t\t");
-                for (int j = 0; j < reactionStructureInformationContainer.getProductCount(); j++) {
-                    LOGGER.debug(" " + reactionStructureInformationContainer.getProduct(j).getID() + ":(" + reactionStructureInformationContainer.getProduct(j).getAtomCount() + ")");
-                }
-                LOGGER.debug("");
-                double val = 0;
-                for (int i = 0; i < reactionStructureInformationContainer.getEductCount(); i++) {
-                    LOGGER.debug(" " + reactionStructureInformationContainer.getEduct(i).getID() + ":(" + reactionStructureInformationContainer.getEduct(i).getAtomCount() + ")");
-                    for (int j = 0; j < reactionStructureInformationContainer.getProductCount(); j++) {
-                        val = mh.getGraphSimilarityMatrix().getValue(i, j);
-                        result = format.format(val);
-                        LOGGER.debug("   " + result);
-                    }
-                    LOGGER.debug("");
-                }
-            } catch (IOException | CDKException e) {
-                LOGGER.debug(" Parser Error: ");
-            }
-            LOGGER.debug("");
-        }
-
-        static void printCliqueMatrix(Holder mh) {
-            ReactionContainer reactionStructureInformationContainer = mh.getReactionContainer();
-            LOGGER.debug("");
-            LOGGER.debug("********* MATRIX **********");
-            try {
-                NumberFormat format = new DecimalFormat("0.00");
-                String result;
-                LOGGER.debug("Clique Matrix");
-                LOGGER.debug("\t\t");
-                for (int j = 0; j < reactionStructureInformationContainer.getProductCount(); j++) {
-                    LOGGER.debug(" " + reactionStructureInformationContainer.getProduct(j).getID() + ":(" + reactionStructureInformationContainer.getProduct(j).getAtomCount() + ")");
-                }
-                LOGGER.debug("");
-                double val = 0;
-                for (int i = 0; i < reactionStructureInformationContainer.getEductCount(); i++) {
-                    LOGGER.debug(" " + reactionStructureInformationContainer.getEduct(i).getID() + ":(" + reactionStructureInformationContainer.getEduct(i).getAtomCount() + ")");
-                    for (int j = 0; j < reactionStructureInformationContainer.getProductCount(); j++) {
-                        val = mh.getCliqueMatrix().getValue(i, j);
-                        result = format.format(val);
-                        LOGGER.debug("   " + result);
-                    }
-                    LOGGER.debug("");
-                }
-            } catch (IOException | CDKException e) {
-                LOGGER.debug(" Parser Error: ");
-            }
-            LOGGER.debug("");
-        }
-
-        static void printFLAGMatrix(Holder mh, boolean[][] flagMatrix) {
-            ReactionContainer reactionStructureInformationContainer = mh.getReactionContainer();
-            LOGGER.debug("");
-            LOGGER.debug("********* MATRIX **********");
-            try {
-                String result;
-                LOGGER.debug("Flag Matrix");
-                LOGGER.debug("\t\t");
-                for (int j = 0; j < reactionStructureInformationContainer.getProductCount(); j++) {
-                    LOGGER.debug(" " + reactionStructureInformationContainer.getProduct(j).getID() + ":(" + reactionStructureInformationContainer.getProduct(j).getAtomCount() + ")");
-                }
-                LOGGER.debug("");
-                boolean val;
-                for (int i = 0; i < reactionStructureInformationContainer.getEductCount(); i++) {
-                    LOGGER.debug(" " + reactionStructureInformationContainer.getEduct(i).getID() + ":(" + reactionStructureInformationContainer.getEduct(i).getAtomCount() + ")");
-                    for (int j = 0; j < reactionStructureInformationContainer.getProductCount(); j++) {
-                        LOGGER.debug("   " + flagMatrix[i][j]);
-                    }
-                    LOGGER.debug("");
-                }
-            } catch (IOException | CDKException e) {
-                LOGGER.error("Parser Error", e.getMessage());
-            }
-            LOGGER.debug("");
-        }
     }
 
     // ========== ReactionIsomorphismHandler ==========
@@ -805,140 +715,258 @@ public final class MappingChecks {
     public static class ReactionIsomorphismHandler implements Serializable {
 
         private static final long serialVersionUID = 0x1bfce07abac99fL;
-        private int rowSize = -1;
-        private int colSize = -1;
-        private boolean[][] flagSimilarityMatrix = null;
-        private boolean[][] flagStereoMatrix = null;
-        private boolean isomorphismFlag;
+        private static final AtomMatcher SAME_ATOM = new AtomMatcher() {
+            @Override
+            public boolean matches(IAtom reactant, IAtom product) {
+                return Objects.equals(reactant.getAtomicNumber(), product.getAtomicNumber())
+                        && Objects.equals(reactant.getMassNumber(), product.getMassNumber())
+                        && Objects.equals(reactant.getFormalCharge(), product.getFormalCharge())
+                        && Objects.equals(reactant.getImplicitHydrogenCount(), product.getImplicitHydrogenCount())
+                        && reactant.isAromatic() == product.isAromatic();
+            }
+        };
+
+        private final boolean isomorphismFlag;
         private Holder matrixHolder;
-        private final Holder matrixHolderWithSimilarityCheck;
-        private final Holder matrixHolderWithStereoCheck;
 
         public ReactionIsomorphismHandler(Holder mHolder, List<String> EdMapOrignal, List<String> PdMapOrignal)
                 throws Exception {
             this.matrixHolder = mHolder;
-            this.matrixHolderWithSimilarityCheck = (Holder) mHolder.clone();
-            this.matrixHolderWithStereoCheck = (Holder) mHolder.clone();
-            this.isomorphismFlag = false;
-            rowSize = matrixHolder.getCliqueMatrix().getRowDimension();
-            colSize = matrixHolder.getCliqueMatrix().getColumnDimension();
-            if (rowSize > 1 && rowSize == colSize) {
-                setReactionMappingFlags();
-                boolean flag1 = checkSimilarityWithStereo();
-                boolean flag2 = checkSimilarityWithFingerprint();
-                if (flag1 && !flag2) {
-                    isomorphismFlag = true;
-                    this.matrixHolder = this.matrixHolderWithStereoCheck;
-                } else if (flag1 && flag2) {
-                    isomorphismFlag = true;
-                    this.matrixHolder = this.matrixHolderWithSimilarityCheck;
-                }
-            }
+            this.isomorphismFlag = retainBondPreservingComponents(mHolder);
         }
 
-        private boolean checkSimilarityWithStereo() {
-            boolean stSimilarity = false;
-            boolean RowT = true;
-            boolean ColT = true;
-            for (int i = 0; i < rowSize; i++) {
-                if (!flagStereoMatrix[i][i]) { RowT = false; break; }
+        private boolean retainBondPreservingComponents(Holder holder) throws Exception {
+            int count = holder.getCliqueMatrix().getRowDimension();
+            if (count < 2 || count != holder.getCliqueMatrix().getColumnDimension()) {
+                return false;
             }
-            for (int i = rowSize - 1; i >= 0; i--) {
-                if (!flagStereoMatrix[i][i]) { ColT = false; break; }
-            }
-            if (RowT) {
-                stSimilarity = true;
-                for (int i = 0; i < rowSize; i++) {
-                    matrixHolderWithStereoCheck.getGraphSimilarityMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getCliqueMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getStereoMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getCarbonOverlapMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getFragmentMatrix().set(i, i, MAX_VALUE);
-                    matrixHolderWithStereoCheck.getEnergyMatrix().set(i, i, MAX_VALUE);
-                }
-            } else if (ColT) {
-                stSimilarity = true;
-                for (int i = rowSize - 1; i >= 0; i--) {
-                    matrixHolderWithStereoCheck.getGraphSimilarityMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getCliqueMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getStereoMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getCarbonOverlapMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getFragmentMatrix().set(i, i, MAX_VALUE);
-                    matrixHolderWithStereoCheck.getEnergyMatrix().set(i, i, MAX_VALUE);
-                }
-            }
-            return stSimilarity;
-        }
 
-        private boolean checkSimilarityWithFingerprint() {
-            boolean fpFlag = false;
-            boolean RowT = true;
-            boolean ColT = true;
-            for (int i = 0; i < rowSize; i++) {
-                if (!flagSimilarityMatrix[i][i]) { RowT = false; break; }
-            }
-            for (int i = rowSize - 1; i >= 0; i--) {
-                if (!flagSimilarityMatrix[i][i]) { ColT = false; break; }
-            }
-            if (RowT) {
-                fpFlag = true;
-                for (int i = 0; i < rowSize; i++) {
-                    matrixHolderWithSimilarityCheck.getGraphSimilarityMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithSimilarityCheck.getCliqueMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithSimilarityCheck.getStereoMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getCarbonOverlapMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithSimilarityCheck.getFragmentMatrix().set(i, i, MAX_VALUE);
-                    matrixHolderWithSimilarityCheck.getEnergyMatrix().set(i, i, MAX_VALUE);
-                }
-            } else if (ColT) {
-                fpFlag = true;
-                for (int i = rowSize - 1; i >= 0; i--) {
-                    matrixHolderWithSimilarityCheck.getGraphSimilarityMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithSimilarityCheck.getCliqueMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithSimilarityCheck.getStereoMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithStereoCheck.getCarbonOverlapMatrix().setValue(i, i, MIN_VALUE);
-                    matrixHolderWithSimilarityCheck.getFragmentMatrix().set(i, i, MAX_VALUE);
-                    matrixHolderWithSimilarityCheck.getEnergyMatrix().set(i, i, MAX_VALUE);
+            ReactionContainer reaction = holder.getReactionContainer();
+            IAtomContainer[] reactants = new IAtomContainer[count];
+            IAtomContainer[] products = new IAtomContainer[count];
+            for (int component = 0; component < count; component++) {
+                reactants[component] = reaction.getEduct(component);
+                products[component] = reaction.getProduct(component);
+                if (!supportsExactMatching(reactants[component]) || !supportsExactMatching(products[component])) {
+                    return false;
                 }
             }
-            return fpFlag;
-        }
 
-        private void setReactionMappingFlags() throws Exception {
-            flagSimilarityMatrix = new boolean[rowSize][colSize];
-            flagStereoMatrix = new boolean[rowSize][colSize];
-            for (int i = 0; i < rowSize; i++) {
-                for (int j = 0; j < colSize; j++) {
-                    flagSimilarityMatrix[i][j] = false;
-                    flagStereoMatrix[i][j] = false;
+            int[][][] atomMatches = new int[count][count][];
+            int[] reactantByProduct = new int[count];
+            Arrays.fill(reactantByProduct, -1);
+            boolean strictPairing = true;
+            for (int reactantIndex = 0; reactantIndex < count; reactantIndex++) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException("Component matching interrupted");
                 }
-            }
-            for (int i = 0; i < rowSize; i++) {
-                for (int j = 0; j < colSize; j++) {
-                    IAtomContainer ac1 = matrixHolder.getReactionContainer().getEduct(i);
-                    IAtomContainer ac2 = matrixHolder.getReactionContainer().getProduct(j);
-                    if (matrixHolder.getFPSimilarityMatrix().getValue(i, j) == 1.
-                            && getTotalFormalCharge(ac1) == getTotalFormalCharge(ac2)) {
-                        try {
-                            AtomMatcher atomMatcher = AtomBondMatcher.atomMatcher(true, true);
-                            BondMatcher bondMatcher = AtomBondMatcher.bondMatcher(true, true);
-                            BaseMapping isomorphism = MAPPING_ENGINE.findSubstructure(
-                                    ac1, ac2, atomMatcher, bondMatcher, false);
-                            if (isomorphism.isSubgraph()) {
-                                MAPPING_ENGINE.applyDefaultFilters(isomorphism);
-                                if (isomorphism.getTanimotoSimilarity() == 1.0) {
-                                    if (!isomorphism.isStereoMisMatch()) {
-                                        flagStereoMatrix[i][j] = true;
-                                    }
-                                }
-                            }
-                        } catch (Exception ex) {
-                            flagStereoMatrix[i][j] = false;
+                IAtomContainer reactant = reactants[reactantIndex];
+                Pattern exact = VentoFoggia.findIdentical(reactant, SAME_ATOM, BondMatcher.forStrictOrder());
+                for (int productIndex = 0; productIndex < count; productIndex++) {
+                    IAtomContainer product = products[productIndex];
+                    if (canPairComponents(holder, reactant, product, reactantIndex, productIndex)) {
+                        int[] matches = exact.match(product);
+                        if (matches.length == reactant.getAtomCount()) {
+                            atomMatches[reactantIndex][productIndex] = matches;
                         }
-                        flagSimilarityMatrix[i][j] = true;
+                    }
+                }
+                if (!assignPartner(reactantIndex, atomMatches, reactantByProduct, new boolean[count])) {
+                    if (strictPairing && Arrays.stream(reactants).noneMatch(this::hasDoubleBondStereo)) {
+                        return false;
+                    }
+                    strictPairing = false;
+                }
+            }
+            if (!strictPairing && !pairDoubleBondStereoChanges(holder, reactants, products,
+                    atomMatches, reactantByProduct)) {
+                return false;
+            }
+
+            AtomAtomMapping[] verifiedMappings = new AtomAtomMapping[count];
+            for (int productIndex = 0; productIndex < count; productIndex++) {
+                int reactantIndex = reactantByProduct[productIndex];
+                IAtomContainer reactant = reactants[reactantIndex].clone();
+                IAtomContainer product = products[productIndex].clone();
+                AtomAtomMapping mapping = new AtomAtomMapping(reactant, product);
+                int[] matches = atomMatches[reactantIndex][productIndex];
+                for (int reactantAtom = 0; reactantAtom < matches.length; reactantAtom++) {
+                    mapping.put(reactant.getAtom(reactantAtom), product.getAtom(matches[reactantAtom]));
+                }
+                verifiedMappings[productIndex] = mapping;
+            }
+
+            matrixHolder = (Holder) holder.clone();
+            BestMatch bestMatches = matrixHolder.getBestMatchContainer();
+            for (int reactantIndex = 0; reactantIndex < count; reactantIndex++) {
+                for (int productIndex = 0; productIndex < count; productIndex++) {
+                    if (reactantByProduct[productIndex] == reactantIndex) {
+                        bestMatches.putBestMapping(reactantIndex, productIndex, verifiedMappings[productIndex]);
+                        bestMatches.setTotalFragmentCount(reactantIndex, productIndex, 0);
+                        bestMatches.setBondEnergy(reactantIndex, productIndex, 0);
+                        matrixHolder.getFragmentMatrix().setValue(reactantIndex, productIndex, 0);
+                        matrixHolder.getEnergyMatrix().setValue(reactantIndex, productIndex, 0);
+                    } else {
+                        // A later iteration can rebuild a score from its stored mapping.
+                        bestMatches.Erase(reactantIndex, productIndex);
+                        matrixHolder.getGraphSimilarityMatrix().setValue(reactantIndex, productIndex, 0);
+                        matrixHolder.getCliqueMatrix().setValue(reactantIndex, productIndex, 0);
+                        matrixHolder.getStereoMatrix().setValue(reactantIndex, productIndex, 0);
+                        matrixHolder.getCarbonOverlapMatrix().setValue(reactantIndex, productIndex, 0);
+                        matrixHolder.getFragmentMatrix().setValue(reactantIndex, productIndex, MAX_VALUE);
+                        matrixHolder.getEnergyMatrix().setValue(reactantIndex, productIndex, MAX_VALUE);
+                        matrixHolder.getFPSimilarityMatrix().setValue(reactantIndex, productIndex, 0);
                     }
                 }
             }
+            return true;
+        }
+
+        private boolean canPairComponents(Holder holder, IAtomContainer reactant, IAtomContainer product,
+                int reactantIndex, int productIndex) {
+            return holder.getGraphSimilarityMatrix().getValue(reactantIndex, productIndex) == 1.0
+                    && reactant.getAtomCount() == product.getAtomCount()
+                    && reactant.getBondCount() == product.getBondCount()
+                    && stereoCount(reactant) == stereoCount(product);
+        }
+
+        private boolean hasDoubleBondStereo(IAtomContainer molecule) {
+            for (var stereo : molecule.stereoElements()) {
+                if (stereo instanceof IDoubleBondStereochemistry doubleBond && doubleBond.getStereo() != null) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean pairDoubleBondStereoChanges(Holder holder, IAtomContainer[] reactants,
+                IAtomContainer[] products, int[][][] atomMatches, int[] reactantByProduct) throws Exception {
+            int count = reactants.length;
+            boolean[] strictReactants = new boolean[count];
+            boolean[] strictProducts = new boolean[count];
+            for (int productIndex = 0; productIndex < count; productIndex++) {
+                int reactantIndex = reactantByProduct[productIndex];
+                if (reactantIndex >= 0) {
+                    strictReactants[reactantIndex] = true;
+                    strictProducts[productIndex] = true;
+                }
+            }
+
+            for (int reactantIndex = 0; reactantIndex < count; reactantIndex++) {
+                if (strictReactants[reactantIndex]) {
+                    continue;
+                }
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException("Component matching interrupted");
+                }
+                IAtomContainer reactant = reactants[reactantIndex];
+                if (hasDoubleBondStereo(reactant)) {
+                    IAtomContainer query = reactant.clone();
+                    List<IStereoElement> retainedStereo = new ArrayList<>();
+                    for (var stereo : query.stereoElements()) {
+                        if (!(stereo instanceof IDoubleBondStereochemistry)) {
+                            retainedStereo.add(stereo);
+                        }
+                    }
+                    query.setStereoElements(retainedStereo);
+                    Pattern match = VentoFoggia.findIdentical(query, SAME_ATOM, BondMatcher.forStrictOrder());
+                    for (int productIndex = 0; productIndex < count; productIndex++) {
+                        IAtomContainer product = products[productIndex];
+                        if (!strictProducts[productIndex] && atomMatches[reactantIndex][productIndex] == null
+                                && canPairComponents(holder, reactant, product, reactantIndex, productIndex)) {
+                            int[] matches = match.match(product);
+                            if (matches.length == reactant.getAtomCount()
+                                    && preservesDoubleBondStereoSites(reactant, product, matches)) {
+                                atomMatches[reactantIndex][productIndex] = matches;
+                            }
+                        }
+                    }
+                }
+                if (!assignPartner(reactantIndex, atomMatches, reactantByProduct, strictProducts.clone())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean preservesDoubleBondStereoSites(IAtomContainer reactant, IAtomContainer product,
+                int[] atomMatch) {
+            for (var stereo : reactant.stereoElements()) {
+                if (stereo instanceof IDoubleBondStereochemistry doubleBond) {
+                    IBond focus = doubleBond.getStereoBond();
+                    if (focus == null || doubleBond.getStereo() == null) {
+                        return false;
+                    }
+                    int begin = reactant.indexOf(focus.getBegin());
+                    int end = reactant.indexOf(focus.getEnd());
+                    if (begin < 0 || end < 0) {
+                        return false;
+                    }
+                    IBond mappedFocus = product.getBond(product.getAtom(atomMatch[begin]),
+                            product.getAtom(atomMatch[end]));
+                    if (mappedFocus == null) {
+                        return false;
+                    }
+                    boolean specified = false;
+                    for (var productStereo : product.stereoElements()) {
+                        if (productStereo instanceof IDoubleBondStereochemistry productDoubleBond
+                                && productDoubleBond.getStereo() != null
+                                && Objects.equals(productDoubleBond.getStereoBond(), mappedFocus)) {
+                            specified = true;
+                            break;
+                        }
+                    }
+                    if (!specified) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private boolean assignPartner(int reactant, int[][][] atomMatches, int[] reactantByProduct,
+                boolean[] visited) {
+            for (int product = 0; product < reactantByProduct.length; product++) {
+                if (!visited[product] && atomMatches[reactant][product] != null) {
+                    visited[product] = true;
+                    if (reactantByProduct[product] < 0
+                            || assignPartner(reactantByProduct[product], atomMatches, reactantByProduct, visited)) {
+                        reactantByProduct[product] = reactant;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private boolean supportsExactMatching(IAtomContainer molecule) {
+            if (molecule == null || molecule.isEmpty() || molecule.getSingleElectronCount() != 0) {
+                return false;
+            }
+            for (IAtom atom : molecule.atoms()) {
+                if (atom instanceof IQueryAtom || atom.getAtomicNumber() == null || atom.getAtomicNumber() <= 0) {
+                    return false;
+                }
+            }
+            for (IBond bond : molecule.bonds()) {
+                if (bond instanceof IQueryBond) {
+                    return false;
+                }
+            }
+            for (var stereo : molecule.stereoElements()) {
+                if (!(stereo instanceof ITetrahedralChirality || stereo instanceof IDoubleBondStereochemistry)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private int stereoCount(IAtomContainer molecule) {
+            int count = 0;
+            for (var stereo : molecule.stereoElements()) {
+                count++;
+            }
+            return count;
         }
 
         public boolean getIsomorphismFlag() { return isomorphismFlag; }

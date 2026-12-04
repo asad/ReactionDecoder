@@ -51,8 +51,11 @@ import org.openscience.cdk.interfaces.IBond;
 import org.openscience.cdk.interfaces.IMapping;
 import org.openscience.cdk.interfaces.IReaction;
 import org.openscience.cdk.interfaces.IRingSet;
+import org.openscience.cdk.isomorphism.matchers.QueryAtomContainer;
 import org.openscience.cdk.silent.RingSet;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
+import org.openscience.cdk.smarts.Smarts;
+import org.openscience.cdk.smarts.SmartsResult;
 import org.openscience.cdk.smiles.SmiFlavor;
 import org.openscience.cdk.smiles.SmilesGenerator;
 import org.openscience.cdk.smiles.SmilesParser;
@@ -76,7 +79,6 @@ import static org.openscience.cdk.interfaces.IBond.Order.DOUBLE;
 import static org.openscience.cdk.interfaces.IBond.Order.QUADRUPLE;
 import static org.openscience.cdk.interfaces.IBond.Order.SINGLE;
 import static org.openscience.cdk.interfaces.IBond.Order.TRIPLE;
-import static org.openscience.cdk.smiles.smarts.parser.SMARTSParser.parse;
 import static org.openscience.cdk.tools.LoggingToolFactory.createLoggingTool;
 import static org.openscience.cdk.tools.manipulator.AtomContainerManipulator.getBondArray;
 import static org.openscience.smsd.ExtAtomContainerManipulator.aromatizeDayLight;
@@ -909,6 +911,8 @@ public final class MechanismHelpers {
 
         CountSubstructures(IAtomContainer atomContainer) throws CloneNotSupportedException {
             sp = new SmilesParser(SilentChemObjectBuilder.getInstance());
+            // Lenient SMILES parsing can turn SMARTS queries into pseudo-atoms.
+            sp.setStrict(true);
             try {
                 this.mol = null;
                 mol = removeHydrogensExceptSingleAndPreserveAtomID(atomContainer);
@@ -928,8 +932,12 @@ public final class MechanismHelpers {
                         parseSmiles, mol, atomMatcher, bondMatcher, false);
                 return sub.isSubgraph() ? sub.getFirstAtomMapping().getCount() : 0;
             } catch (InvalidSmilesException ex) {
-                BaseMapping sub = MAPPING_ENGINE.findSubstructure(
-                        parse(smiles, mol.getBuilder()), mol, false);
+                QueryAtomContainer query = new QueryAtomContainer(mol.getBuilder());
+                SmartsResult parsed = Smarts.parseToResult(query, smiles, Smarts.FLAVOR_CDK_LEGACY);
+                if (!parsed.ok()) {
+                    throw new CDKException(parsed.getMessage(), ex);
+                }
+                BaseMapping sub = MAPPING_ENGINE.findSubstructure(query, mol, false);
                 return sub.isSubgraph() ? sub.getFirstAtomMapping().getCount() : 0;
             }
         }

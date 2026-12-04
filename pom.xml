@@ -169,11 +169,6 @@
             <version>${cdk.version}</version>
         </dependency>
         <dependency>
-            <groupId>org.openscience.cdk</groupId>
-            <artifactId>cdk-legacy</artifactId>
-            <version>${cdk.version}</version>
-        </dependency>
-        <dependency>
             <groupId>com.bioinceptionlabs</groupId>
             <artifactId>smsd</artifactId>
             <version>8.2.1</version>

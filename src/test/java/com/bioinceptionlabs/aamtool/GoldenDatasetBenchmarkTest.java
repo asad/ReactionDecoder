@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
@@ -84,6 +85,7 @@ public class GoldenDatasetBenchmarkTest {
         System.out.println("Loaded " + goldReactions.size() + " reactions from golden dataset");
 
         List<CaseResult> results = new ArrayList<>();
+        Map<HeavyAtomBalance, List<CaseResult>> balanceCohorts = new EnumMap<>(HeavyAtomBalance.class);
         LegacyDiagnostics diagnostics = new LegacyDiagnostics();
         int mismatchReports = 0;
         long startTime = System.nanoTime();
@@ -92,14 +94,20 @@ public class GoldenDatasetBenchmarkTest {
                 writer.write("case_id\tstatus\tatom_pairs\treference_atoms\tcovered_reference_atoms"
                         + "\tmatched_reference_atoms\treference_changes\tpredicted_changes\tatom_exact"
                         + "\tmolecule_exact\tbond_changes_exact\treaction_centre_exact\tdetail"
-                        + "\tatom_symmetry_equivalent\tbond_changes_symmetry_equivalent\n");
+                        + "\tatom_symmetry_equivalent\tbond_changes_symmetry_equivalent\tcomplete_map"
+                        + "\theavy_atom_balanced\n");
             }
             for (int i = start; i < limit; i++) {
                 String caseId = "GOLDEN_" + (i + 1);
-                CaseResult result = scoreCase(caseId, goldReactions.get(i), externalMappings, diagnostics);
+                GoldReaction gold = goldReactions.get(i);
+                IReaction original = parseRXNBlock(gold.rxnBlock);
+                HeavyAtomBalance balance = original == null ? HeavyAtomBalance.UNKNOWN
+                        : isHeavyAtomBalanced(original) ? HeavyAtomBalance.BALANCED : HeavyAtomBalance.UNBALANCED;
+                CaseResult result = scoreCase(caseId, gold, original, externalMappings, diagnostics);
                 results.add(result);
+                balanceCohorts.computeIfAbsent(balance, key -> new ArrayList<>()).add(result);
                 if (writer != null) {
-                    writer.write(result.toTsv());
+                    writer.write(result.toTsv() + "\t" + balance.tsvValue);
                     writer.newLine();
                     if (results.size() % 50 == 0) {
                         writer.flush();
@@ -141,6 +149,18 @@ public class GoldenDatasetBenchmarkTest {
         printMetric("Exact reaction-centre agreement", results.stream().filter(CaseResult::reactionCentreExact).count(), total);
         printMetric("Reference atom coverage", coveredAtoms, referenceAtoms);
         printMetric("Reference atom matches", matchedAtoms, referenceAtoms);
+        List<CaseResult> complete = results.stream().filter(CaseResult::completeMap).toList();
+        int completeCount = complete.size();
+        printMetric("Complete maps", completeCount, total);
+        printMetric("Exact atom mapping on complete maps",
+                complete.stream().filter(CaseResult::atomExact).count(), completeCount);
+        printMetric("Exact bond-change agreement on complete maps",
+                complete.stream().filter(CaseResult::bondChangesExact).count(), completeCount);
+        printMetric("Symmetry-aware whole-map agreement on complete maps",
+                complete.stream().filter(result -> result.symmetry().atomMapping()).count(), completeCount);
+        printMetric("Symmetry-aware bond-change agreement on complete maps",
+                complete.stream().filter(result -> result.symmetry().bondChanges()).count(), completeCount);
+        balanceCohorts.forEach(GoldenDatasetBenchmarkTest::printBalanceCohort);
         System.out.printf(Locale.ROOT, "Elapsed: %.3f s%n", (System.nanoTime() - startTime) / 1_000_000_000.0);
         if (externalMappings == null) {
             System.out.println("Algorithms per reaction: " + formatDistribution(diagnostics.algorithmsPerReaction));
@@ -155,20 +175,22 @@ public class GoldenDatasetBenchmarkTest {
         }
     }
 
-    private CaseResult scoreCase(String caseId, GoldReaction gold, Map<String, ExternalMapping> externalMappings,
-            LegacyDiagnostics diagnostics) throws CloneNotSupportedException {
-        IReaction original = parseRXNBlock(gold.rxnBlock);
+    private CaseResult scoreCase(String caseId, GoldReaction gold, IReaction original,
+            Map<String, ExternalMapping> externalMappings, LegacyDiagnostics diagnostics)
+            throws CloneNotSupportedException {
         if (original == null) {
             return CaseResult.failed(caseId, "parse-error", 0, "Could not parse the reference reaction");
         }
         assignBenchmarkAtomIds(original);
+        Map<String, IAtom> reactants = atomsById(original.getReactants());
+        Map<String, IAtom> products = atomsById(original.getProducts());
         Map<String, String> referenceMap;
         try {
             referenceMap = extractMapByBenchmarkId(original);
         } catch (IllegalArgumentException e) {
             return CaseResult.failed(caseId, "reference-error", 0, e.getMessage());
         }
-        if (!isValidMapping(original, referenceMap)) {
+        if (!isValidMapping(reactants, products, referenceMap)) {
             return CaseResult.failed(caseId, "reference-error", referenceMap.size(), "Invalid reference atom mapping");
         }
 
@@ -201,7 +223,7 @@ public class GoldenDatasetBenchmarkTest {
             if (prediction.isEmpty()) {
                 return CaseResult.failed(caseId, "no-map", referenceMap.size(), "");
             }
-            if (!isValidMapping(original, prediction)) {
+            if (!isValidMapping(reactants, products, prediction)) {
                 return CaseResult.failed(caseId, "invalid-map", referenceMap.size(), "Invalid candidate atom mapping");
             }
         } catch (IllegalArgumentException e) {
@@ -229,12 +251,39 @@ public class GoldenDatasetBenchmarkTest {
                 referenceChanges, predictedChanges, prediction.equals(referenceMap),
                 extractMolMapPairs(prediction).equals(extractMolMapPairs(referenceMap)),
                 predictedChanges.equals(referenceChanges),
-                reactionCentre(predictedChanges).equals(reactionCentre(referenceChanges)), "", symmetry);
+                reactionCentre(predictedChanges).equals(reactionCentre(referenceChanges)), "", symmetry,
+                isCompleteMapping(reactants, products, prediction));
     }
 
     private static void printMetric(String metric, long numerator, int denominator) {
         double percentage = denominator == 0 ? 0 : 100.0 * numerator / denominator;
         System.out.printf(Locale.ROOT, "%s: %d/%d (%.1f%%)%n", metric, numerator, denominator, percentage);
+    }
+
+    private static void printBalanceCohort(HeavyAtomBalance balance, List<CaseResult> cohort) {
+        System.out.printf("Heavy-atom balanced = %s (%d reactions)%n", balance.tsvValue, cohort.size());
+        printMetric("  Mapping success", cohort.stream().filter(result -> result.status().equals("mapped")).count(),
+                cohort.size());
+        printMetric("  Symmetry-aware whole-map agreement",
+                cohort.stream().filter(result -> result.symmetry().atomMapping()).count(), cohort.size());
+        printMetric("  Symmetry-aware bond-change agreement",
+                cohort.stream().filter(result -> result.symmetry().bondChanges()).count(), cohort.size());
+    }
+
+    static boolean isHeavyAtomBalanced(IReaction reaction) {
+        return countHeavyAtoms(reaction.getReactants()).equals(countHeavyAtoms(reaction.getProducts()));
+    }
+
+    private static Map<String, Integer> countHeavyAtoms(IAtomContainerSet molecules) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (IAtomContainer molecule : molecules.atomContainers()) {
+            for (IAtom atom : molecule.atoms()) {
+                if (!"H".equals(atom.getSymbol())) {
+                    counts.merge(atom.getSymbol(), 1, Integer::sum);
+                }
+            }
+        }
+        return counts;
     }
 
     private static Map<String, ExternalMapping> readExternalMappings(Path path) throws IOException {
@@ -276,14 +325,25 @@ public class GoldenDatasetBenchmarkTest {
     private record ExternalMapping(String status, Map<String, String> atomPairs) {
     }
 
+    private enum HeavyAtomBalance {
+        BALANCED("true"), UNBALANCED("false"), UNKNOWN("unknown");
+
+        private final String tsvValue;
+
+        HeavyAtomBalance(String tsvValue) {
+            this.tsvValue = tsvValue;
+        }
+    }
+
     private record CaseResult(String caseId, String status, Map<String, String> atomPairs, int referenceAtoms,
             int coveredReferenceAtoms, int matchedReferenceAtoms, Set<BondChange> referenceChanges,
             Set<BondChange> predictedChanges, boolean atomExact, boolean moleculeExact,
-            boolean bondChangesExact, boolean reactionCentreExact, String detail, GoldenSymmetryScorer.Result symmetry) {
+            boolean bondChangesExact, boolean reactionCentreExact, String detail, GoldenSymmetryScorer.Result symmetry,
+            boolean completeMap) {
 
         private static CaseResult failed(String caseId, String status, int referenceAtoms, String detail) {
             return new CaseResult(caseId, status, Map.of(), referenceAtoms, 0, 0, Set.of(), Set.of(),
-                    false, false, false, false, detail, new GoldenSymmetryScorer.Result(false, false));
+                    false, false, false, false, detail, new GoldenSymmetryScorer.Result(false, false), false);
         }
 
         private String toTsv() {
@@ -296,7 +356,8 @@ public class GoldenDatasetBenchmarkTest {
                     Boolean.toString(atomExact), Boolean.toString(moleculeExact),
                     Boolean.toString(bondChangesExact), Boolean.toString(reactionCentreExact),
                     detail == null ? "" : detail.replaceAll("[\\t\\r\\n]", " "),
-                    Boolean.toString(symmetry.atomMapping()), Boolean.toString(symmetry.bondChanges()));
+                    Boolean.toString(symmetry.atomMapping()), Boolean.toString(symmetry.bondChanges()),
+                    Boolean.toString(completeMap));
         }
     }
 
@@ -530,29 +591,45 @@ public class GoldenDatasetBenchmarkTest {
         }
     }
 
-    private static boolean isValidMapping(IReaction original, Map<String, String> atomMap) {
+    private static boolean isValidMapping(Map<String, IAtom> reactants, Map<String, IAtom> products,
+            Map<String, String> atomMap) {
         if (atomMap.isEmpty() || new HashSet<>(atomMap.values()).size() != atomMap.size()) {
             return false;
         }
-        Map<String, Integer> reactants = atomElements(original.getReactants());
-        Map<String, Integer> products = atomElements(original.getProducts());
         for (Map.Entry<String, String> pair : atomMap.entrySet()) {
-            if (!reactants.containsKey(pair.getKey()) || !products.containsKey(pair.getValue())
-                    || !Objects.equals(reactants.get(pair.getKey()), products.get(pair.getValue()))) {
+            IAtom reactant = reactants.get(pair.getKey());
+            IAtom product = products.get(pair.getValue());
+            if (reactant == null || product == null
+                    || !Objects.equals(reactant.getAtomicNumber(), product.getAtomicNumber())) {
                 return false;
             }
         }
         return true;
     }
 
-    private static Map<String, Integer> atomElements(IAtomContainerSet molecules) {
-        Map<String, Integer> elements = new HashMap<>();
+    /** Checks whether a validated map covers both sides and preserves the mapped isotopes. */
+    static boolean isCompleteMapping(Map<String, IAtom> reactants, Map<String, IAtom> products,
+            Map<String, String> atomMap) {
+        return coversAllNonHydrogen(reactants, atomMap.keySet())
+                && coversAllNonHydrogen(products, new HashSet<>(atomMap.values()))
+                && atomMap.entrySet().stream().allMatch(pair -> Objects.equals(
+                        reactants.get(pair.getKey()).getMassNumber(),
+                        products.get(pair.getValue()).getMassNumber()));
+    }
+
+    private static boolean coversAllNonHydrogen(Map<String, IAtom> atoms, Set<String> mappedIds) {
+        return atoms.entrySet().stream().allMatch(entry ->
+                Objects.equals(entry.getValue().getAtomicNumber(), 1) || mappedIds.contains(entry.getKey()));
+    }
+
+    static Map<String, IAtom> atomsById(IAtomContainerSet molecules) {
+        Map<String, IAtom> atoms = new HashMap<>();
         for (IAtomContainer molecule : molecules.atomContainers()) {
             for (IAtom atom : molecule.atoms()) {
-                elements.put(getBenchmarkAtomId(atom), atom.getAtomicNumber());
+                atoms.put(getBenchmarkAtomId(atom), atom);
             }
         }
-        return elements;
+        return atoms;
     }
 
     private Set<String> extractMolMapPairs(Map<String, String> atomMapByAtomId) {

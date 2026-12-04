@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -267,9 +268,8 @@ public class ReactionMechanismTool implements Serializable {
                         map.getChemObject(1).setFlag(MAPPED, true);
                     }
                 }
-                boolean selected = isMappingSolutionAcceptable(null, USER_DEFINED,
-                        reaction, generate2D, generate3D);
-                LOGGER.info("is solution: " + USER_DEFINED + " selected: " + selected);
+                scoreUserMapping(reaction, generate2D, generate3D);
+                LOGGER.info("is solution: " + USER_DEFINED + " selected: true");
             } catch (Exception e) {
                 LOGGER.error(SEVERE, null, e);
                 throw new CDKException(NEW_LINE + "ERROR: Unable to calculate bond changes: " + e.getMessage());
@@ -340,109 +340,39 @@ public class ReactionMechanismTool implements Serializable {
         return counts;
     }
 
-    private boolean isMappingSolutionAcceptable(Reactor reactor,
-            IMappingAlgorithm ma,
-            IReaction reaction,
-            boolean generate2D,
-            boolean generate3D
-    ) throws Exception {
-        if (reactor != null && reactor.getMappingCount() > 500) {
-            LOGGER.warn("Large mapping: " + reactor.getMappingCount()
-                    + " atoms — bond change computation may be slow");
-        }
-        boolean chosen = false;
+    private void scoreUserMapping(IReaction reaction, boolean generate2D, boolean generate3D) throws Exception {
         try {
-            BondChangeCalculator bcc;
-            int fragmentDeltaChanges;
-            if (reactor == null && ma.equals(USER_DEFINED)) {
-                bcc = new BondChangeCalculator(reaction);
-                bcc.computeBondChanges(generate2D, generate3D);
-                fragmentDeltaChanges = bcc.getTotalFragmentCount();
-                int bondChange = (int) getTotalBondChange(bcc.getFormedCleavedWFingerprint());
-                bondChange += getTotalBondChange(bcc.getOrderChangesWFingerprint());
-                int stereoChanges = (int) getTotalBondChange(bcc.getStereoChangesWFingerprint());
-                boolean skipHydrogenRealtedBondChanges = true;
-                int bondBreakingEnergy = getTotalBondChangeEnergy(bcc.getFormedCleavedWFingerprint(), skipHydrogenRealtedBondChanges);
-                int totalSmallestFragmentCount = bcc.getTotalSmallestFragmentSize();
-                int totalCarbonBondChanges = getTotalCarbonBondChange(bcc.getFormedCleavedWFingerprint());
-                int localScore = bondChange + fragmentDeltaChanges;
-                MappingSolution mappingSolution = new MappingSolution(
-                        bcc,
-                        ma,
-                        bcc.getReaction(),
-                        reactor,
-                        bondBreakingEnergy,
-                        totalCarbonBondChanges,
-                        bondChange,
-                        fragmentDeltaChanges,
-                        stereoChanges,
-                        totalSmallestFragmentCount,
-                        localScore,
-                        bcc.getEnergyDelta()
-                );
-
-                chosen = true;
-                mappingSolution.setChosen(chosen);
-                this.selectedMapping = mappingSolution;
-                this.allSolutions.add(mappingSolution);
-            } else {
-                if (reactor == null) {
-                    throw new CDKException("Reactor is NULL");
-                }
-
-                bcc = new BondChangeCalculator(reactor.getReactionWithAtomAtomMapping());
-                bcc.computeBondChanges(generate2D, generate3D);
-                fragmentDeltaChanges = bcc.getTotalFragmentCount() + reactor.getDelta();
-
-                int bondCleavedFormed = (int) getTotalBondChange(bcc.getFormedCleavedWFingerprint());
-                int bondChange = bondCleavedFormed;
-                bondChange += getTotalBondChange(bcc.getOrderChangesWFingerprint());
-                int stereoChanges = (int) getTotalBondChange(bcc.getStereoChangesWFingerprint());
-                boolean skipHydrogenRealtedBondChanges = true;
-                int bondBreakingEnergy = getTotalBondChangeEnergy(bcc.getFormedCleavedWFingerprint(), skipHydrogenRealtedBondChanges);
-                int totalSmallestFragmentCount = bcc.getTotalSmallestFragmentSize();
-                int totalCarbonBondChanges = getTotalCarbonBondChange(bcc.getFormedCleavedWFingerprint());
-                int localScore = bondChange + fragmentDeltaChanges;
-                LOGGER.info(
-                        "Score: " + fragmentDeltaChanges + " : " + bondChange);
-                LOGGER.info(
-                        ", Energy Barrier: " + bondBreakingEnergy);
-                LOGGER.info(
-                        ", Energy Delta: " + bcc.getEnergyDelta());
-
-                bcc.getReaction().setFlag(MAPPED, true);
-
-                MappingSolution mappingSolution = new MappingSolution(
-                        bcc,
-                        ma,
-                        bcc.getReaction(),
-                        reactor,
-                        bondBreakingEnergy,
-                        totalCarbonBondChanges,
-                        bondChange,
-                        fragmentDeltaChanges,
-                        stereoChanges,
-                        totalSmallestFragmentCount,
-                        localScore,
-                        bcc.getEnergyDelta());
-
-                if (ma == null) {
-                    throw new CDKException("Model is pointing to NULL");
-                }
-                LOGGER.info("MA: " + ma.description());
-                boolean changeFeasible = isChangeFeasible(mappingSolution);
-                if (changeFeasible) {
-                    chosen = changeFeasible;
-                    mappingSolution.setChosen(changeFeasible);
-                    this.selectedMapping = mappingSolution;
-                }
-                this.allSolutions.add(mappingSolution);
-            }
+            BondChangeCalculator bcc = new BondChangeCalculator(reaction);
+            bcc.computeBondChanges(generate2D, generate3D);
+            int fragmentDeltaChanges = bcc.getTotalFragmentCount();
+            var formedCleaved = bcc.getFormedCleavedWFingerprint();
+            int bondChange = (int) getTotalBondChange(formedCleaved);
+            bondChange += getTotalBondChange(bcc.getOrderChangesWFingerprint());
+            int stereoChanges = (int) getTotalBondChange(bcc.getStereoChangesWFingerprint());
+            int bondBreakingEnergy = getTotalBondChangeEnergy(formedCleaved, true);
+            int totalSmallestFragmentCount = bcc.getTotalSmallestFragmentSize();
+            int totalCarbonBondChanges = getTotalCarbonBondChange(formedCleaved);
+            int localScore = bondChange + fragmentDeltaChanges;
+            MappingSolution mappingSolution = new MappingSolution(
+                    bcc,
+                    USER_DEFINED,
+                    bcc.getReaction(),
+                    null,
+                    bondBreakingEnergy,
+                    totalCarbonBondChanges,
+                    bondChange,
+                    fragmentDeltaChanges,
+                    stereoChanges,
+                    totalSmallestFragmentCount,
+                    localScore,
+                    bcc.getEnergyDelta());
+            mappingSolution.setChosen(true);
+            this.selectedMapping = mappingSolution;
+            this.allSolutions.add(mappingSolution);
         } catch (Exception e) {
-            LOGGER.error(SEVERE, "isMappingSolutionAcceptable failed", e);
+            LOGGER.error(SEVERE, "User-defined mapping scoring failed", e);
             throw new Exception(NEW_LINE + "ERROR: Unable to calculate bond changes: " + e.getMessage(), e);
         }
-        return chosen;
     }
 
     /**
@@ -844,14 +774,37 @@ public class ReactionMechanismTool implements Serializable {
                         () -> computeMappingSolution(candidate, generate2D, generate3D)));
             }
 
-            List<MappingSolution> evaluated = new ArrayList<>(candidates.size());
-            for (Future<MappingSolution> future : futures) {
-                evaluated.add(future.get());
-            }
-            return evaluated;
+            return collectMappingSolutions(futures);
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    static List<MappingSolution> collectMappingSolutions(List<? extends Future<MappingSolution>> futures)
+            throws InterruptedException, ExecutionException {
+        List<MappingSolution> evaluated = new ArrayList<>(futures.size());
+        ExecutionException firstFailure = null;
+        for (Future<MappingSolution> future : futures) {
+            try {
+                evaluated.add(future.get());
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw ex;
+            } catch (ExecutionException ex) {
+                Throwable cause = ex.getCause();
+                if (cause instanceof Error error) {
+                    throw error;
+                }
+                LOGGER.warn("Mapping candidate evaluation failed: ", cause);
+                if (firstFailure == null) {
+                    firstFailure = ex;
+                }
+            }
+        }
+        if (evaluated.isEmpty() && firstFailure != null) {
+            throw firstFailure;
+        }
+        return evaluated;
     }
 
     @SuppressWarnings("deprecation")

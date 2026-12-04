@@ -26,11 +26,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.logging.Level;
 
@@ -482,63 +484,25 @@ public class ChemicalFilters {
             }
         }
 
-        private Double getMappedMoleculeEnergies(AtomAtomMapping mcsAtomSolution) throws CDKException {
-            double totalBondEnergy = -9999.0;
-
-            IAtomContainer educt = SilentChemObjectBuilder.getInstance().newInstance(IAtomContainer.class, chemfilter.getQuery());
-            IAtomContainer product = SilentChemObjectBuilder.getInstance().newInstance(IAtomContainer.class, chemfilter.getTarget());
-
-            for (int i = 0; i < educt.getAtomCount(); i++) {
-                educt.getAtom(i).setProperty("Energy", false);
+        private double getMappedMoleculeEnergies(AtomAtomMapping solution) throws CDKException {
+            if (solution == null) {
+                return -9999.0;
             }
-
-            for (int i = 0; i < product.getAtomCount(); i++) {
-                product.getAtom(i).setProperty("Energy", false);
-            }
-
-            if (mcsAtomSolution != null) {
-                Map<IAtom, IAtom> mappingsByAtoms = mcsAtomSolution.getMappingsByAtoms();
-                mappingsByAtoms.entrySet().stream().map((mapping) -> {
-                    mapping.getKey().setProperty("Energy", true);
-                    return mapping;
-                }).forEach((mapping) -> {
-                    mapping.getValue().setProperty("Energy", true);
-                });
-                totalBondEnergy = getEnergy(educt, product);
-            }
-
-            for (int i = 0; i < educt.getAtomCount(); i++) {
-                educt.getAtom(i).setProperty("Energy", false);
-            }
-
-            for (int i = 0; i < product.getAtomCount(); i++) {
-                product.getAtom(i).setProperty("Energy", false);
-            }
-
-            return totalBondEnergy;
+            Map<IAtom, IAtom> mappedAtoms = solution.getMappingsByAtoms();
+            BondEnergies bondEnergies = BondEnergies.getInstance();
+            return boundaryEnergy(chemfilter.getQuery(), mappedAtoms.keySet(), bondEnergies)
+                    + boundaryEnergy(chemfilter.getTarget(), new HashSet<>(mappedAtoms.values()), bondEnergies);
         }
 
-        private static double getEnergy(IAtomContainer educt, IAtomContainer product) throws CDKException {
-            Double eEnergy = 0.0;
-            BondEnergies bondEnergy = BondEnergies.getInstance();
-            for (int i = 0; i < educt.getBondCount(); i++) {
-                IBond bond = educt.getBond(i);
-                eEnergy += getBondEnergy(bond, bondEnergy);
-            }
-            Double pEnergy = 0.0;
-            for (int j = 0; j < product.getBondCount(); j++) {
-                IBond bond = product.getBond(j);
-                pEnergy += getBondEnergy(bond, bondEnergy);
-            }
-            return (eEnergy + pEnergy);
-        }
-
-        private static double getBondEnergy(IBond bond, BondEnergies bondEnergy) {
+        private static double boundaryEnergy(IAtomContainer molecule, Set<IAtom> mappedAtoms,
+                BondEnergies bondEnergies) {
             double energy = 0.0;
-            if ((bond.getAtom(0).getProperty("Energy").equals(true) && bond.getAtom(1).getProperty("Energy").equals(false))
-                    || (bond.getAtom(0).getProperty("Energy").equals(false) && bond.getAtom(1).getProperty("Energy").equals(true))) {
-                int val = bondEnergy.getEnergies(bond.getAtom(0), bond.getAtom(1), bond.getOrder());
-                energy = val;
+            for (IBond bond : molecule.bonds()) {
+                IAtom first = bond.getAtom(0);
+                IAtom second = bond.getAtom(1);
+                if (mappedAtoms.contains(first) != mappedAtoms.contains(second)) {
+                    energy += bondEnergies.getEnergies(first, second, bond.getOrder());
+                }
             }
             return energy;
         }

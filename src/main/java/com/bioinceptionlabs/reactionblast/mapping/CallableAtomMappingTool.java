@@ -99,6 +99,9 @@ public class CallableAtomMappingTool implements Serializable {
             StandardizeReaction standardizer,
             boolean removeHydrogen,
             boolean checkComplex) {
+        if (Thread.currentThread().isInterrupted()) {
+            return;
+        }
         long mappingStart = currentTimeMillis();
         /*
          * Standardize the reaction ONCE.
@@ -106,6 +109,9 @@ public class CallableAtomMappingTool implements Serializable {
         IReaction standardizedReaction = null;
         try {
             standardizedReaction = standardizer.standardize(reaction);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
         } catch (Exception e) {
             LOGGER.debug("ERROR: in AtomMappingTool standardization: " + e.getMessage());
             LOGGER.error(e);
@@ -116,15 +122,17 @@ public class CallableAtomMappingTool implements Serializable {
         }
 
         MappingDiagnostics.resetReaction(standardizedReaction.getID());
+        if (Thread.currentThread().isInterrupted()) {
+            return;
+        }
 
         if (isIdentityReaction(standardizedReaction)) {
             try {
                 Reactor minResult = new MappingThread(
                         "IMappingAlgorithm.MIN", standardizedReaction, MIN, removeHydrogen).call();
                 putSolution(MIN, minResult);
-            } catch (InterruptedException | ExecutionException e) {
-                LOGGER.debug("MIN identity phase failed: " + e.getMessage());
-                LOGGER.error(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             } catch (Exception e) {
                 LOGGER.debug("MIN identity phase failed: " + e.getMessage());
                 LOGGER.error(e);
@@ -164,9 +172,12 @@ public class CallableAtomMappingTool implements Serializable {
                 if (phase1Future != null) {
                     phase1Future.cancel(true);
                 }
-            } catch (InterruptedException | ExecutionException e) {
-                LOGGER.debug(firstPass + " phase failed: " + e.getMessage());
-                LOGGER.error(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                if (phase1Future != null) {
+                    phase1Future.cancel(true);
+                }
+                return;
             } catch (Exception e) {
                 LOGGER.debug(firstPass + " phase failed: " + e.getMessage());
                 LOGGER.error(e);
@@ -195,6 +206,9 @@ public class CallableAtomMappingTool implements Serializable {
             CompletionService<Reactor> cs = new ExecutorCompletionService<>(MAPPING_EXECUTOR);
             int jobCounter = 0;
             for (IMappingAlgorithm algo : remaining) {
+                if (Thread.currentThread().isInterrupted()) {
+                    break;
+                }
                 LOGGER.debug("Submitting " + algo.description());
                 submittedFutures.add(cs.submit(new MappingThread("IMappingAlgorithm." + algo.name(),
                         standardizedReaction, algo, removeHydrogen)));
@@ -214,7 +228,6 @@ public class CallableAtomMappingTool implements Serializable {
                     Reactor chosen = future.get(); // already complete
                     putSolution(chosen.getAlgorithm(), chosen);
                 } catch (ExecutionException e) {
-                    collected++;
                     LOGGER.debug("Algorithm worker failed: " + e.getCause());
                     LOGGER.error(e);
                 } catch (InterruptedException e) {
@@ -223,18 +236,16 @@ public class CallableAtomMappingTool implements Serializable {
                     break;
                 }
             }
-            // Cancel any orphaned workers still running in the shared pool
-            // so they don't starve future mapping requests
-            for (java.util.concurrent.Future<Reactor> f : submittedFutures) {
-                if (!f.isDone()) {
-                    f.cancel(true);
-                }
-            }
             LOGGER.debug("======DONE CallableAtomMappingTool=======");
         } catch (Exception e) {
             LOGGER.debug("ERROR: in AtomMappingTool: " + e.getMessage());
             LOGGER.error(e);
         } finally {
+            for (java.util.concurrent.Future<Reactor> f : submittedFutures) {
+                if (!f.isDone()) {
+                    f.cancel(true);
+                }
+            }
             if (standardizedReaction != null && standardizedReaction.getID() != null) {
                 MappingDiagnostics.recordMappingPhase(
                         standardizedReaction.getID(),

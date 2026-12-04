@@ -191,8 +191,8 @@ import org.openscience.cdk.isomorphism.matchers.IQueryAtom;
  */
 public class BondEnergies {
 
-    private static Map<Integer, BondEnergy> bondEngergies = null;
-    private static BondEnergies instance = null;
+    private static final BondEnergies INSTANCE = new BondEnergies();
+    private final Map<Integer, BondEnergy> bondEngergies = new TreeMap<>();
 
     /**
      * Returns Singleton pattern instance for the Bond Energy class
@@ -201,18 +201,12 @@ public class BondEnergies {
      */
     public static BondEnergies getInstance()
             throws CDKException {
-        if (null == instance) {
-            instance = new BondEnergies();
-        }
-
-        return instance;
+        return INSTANCE;
     }
 
     protected BondEnergies() {
 
         int key = 1;
-        bondEngergies = new TreeMap<>();
-
 //      =========Hydrogen Block==============
         key = setHydrogenBlock(key);
 //       ==================Group 13=================

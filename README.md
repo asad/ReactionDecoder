@@ -101,14 +101,19 @@ Both editions were evaluated on the 1,851 original reactions from Lin et al. RDT
 | --- | --- | --- |
 | Access | [Local JAR and Java API](#quick-start) | [Web mapper][rdt-pro] |
 | Reactions with a valid map | 1,839 / 1,851 (99.35%) | 1,850 / 1,851 (99.95%) |
+| Reactions with a complete map | 945 / 1,851 (51.05%) | 1,014 / 1,851 (54.78%) |
 | Reference atom pairs matched at original positions | 75.59% | — |
 | Exact whole-map agreement at original positions | 23.50% | — |
 | Exact bond changes at original positions | 53.00% | — |
 | Symmetry-aware atom-pair recall on returned maps | — | 99.32% |
-| Symmetry-aware whole-map agreement | 60.13% of all reactions | 96.15% of complete maps |
-| Symmetry-aware bond-change agreement | 60.29% of all reactions | 96.25% of complete maps |
+| Symmetry-aware whole-map agreement across all reactions | 60.13% | — |
+| Symmetry-aware whole-map agreement on complete maps | 67.30% | 96.15% |
+| Symmetry-aware bond-change agreement across all reactions | 60.29% | 90.65% |
+| Symmetry-aware bond-change agreement on complete maps | 67.30% | 96.25% |
 
-[Full results, scoring and reproduction commands](docs/LIN.md)
+RDT Pro had 96.43% reference-core equivalence across all 1,851 reactions. Its all-reaction bond-change score uses the mapped core for partial maps.
+
+[Full results and reproduction commands](docs/LIN.md) · [Balanced and unbalanced results](docs/LIN.md#results-by-heavy-atom-balance)
 
 <a name="rdt-pro"></a>
 
