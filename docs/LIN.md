@@ -6,20 +6,20 @@ The RDF SHA-256 is `4e287d49b70791ec30acee6d12babc26a8b7d15bd5730a3a4464e78e43eb
 
 ## RDT v4.1.0
 
-The released version was run on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The scorer accepted 945 complete maps and 894 partial maps, rejected 11 and recorded one mapping error. Both scoring methods use the same predictions.
+The v4.1.0 mapper was evaluated on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The scorer accepted 944 complete maps and 895 partial maps and rejected 12. Both scoring methods use the same predictions.
 
 | Agreement measure | All reactions | Complete maps |
 | --- | ---: | ---: |
-| Exact atom mapping | 435 / 1,851 (23.50%) | 206 / 945 (21.80%) |
-| Symmetry-aware whole-map agreement | 1,113 / 1,851 (60.13%) | 636 / 945 (67.30%) |
-| Exact bond-change agreement | 981 / 1,851 (53.00%) | 553 / 945 (58.52%) |
-| Symmetry-aware bond-change agreement | 1,116 / 1,851 (60.29%) | 636 / 945 (67.30%) |
+| Exact atom mapping | 435 / 1,851 (23.50%) | 206 / 944 (21.82%) |
+| Symmetry-aware whole-map agreement | 1,113 / 1,851 (60.13%) | 635 / 944 (67.27%) |
+| Exact bond-change agreement | 982 / 1,851 (53.05%) | 553 / 944 (58.58%) |
+| Symmetry-aware bond-change agreement | 1,116 / 1,851 (60.29%) | 635 / 944 (67.27%) |
 
 | Metric | Result |
 | --- | ---: |
 | Reactions with a valid map | 1,839 / 1,851 (99.35%) |
-| Reference atom pairs covered | 39,336 / 41,320 (95.20%) |
-| Reference atom pairs matched | 31,233 / 41,320 (75.59%) |
+| Reference atom pairs covered | 39,349 / 41,320 (95.23%) |
+| Reference atom pairs matched | 31,240 / 41,320 (75.61%) |
 | Exact molecule correspondence | 1,534 / 1,851 (82.87%) |
 | Exact reaction-centre agreement | 1,047 / 1,851 (56.56%) |
 
@@ -52,12 +52,12 @@ A reaction is heavy-atom balanced when the original reactant and product sides h
 
 | RDT v4.1.0 metric | Balanced (1,015 reactions) | Unbalanced (836 reactions) |
 | --- | ---: | ---: |
-| Reactions with a valid map | 1,004 (98.92%) | 835 (99.88%) |
-| Reactions with a complete map | 945 (93.10%) | 0 (0.00%) |
+| Reactions with a valid map | 1,003 (98.82%) | 836 (100%) |
+| Reactions with a complete map | 944 (93.00%) | 0 (0.00%) |
 | Exact atom mapping | 206 (20.30%) | 229 (27.39%) |
-| Exact bond-change agreement | 553 (54.48%) | 428 (51.20%) |
-| Symmetry-aware whole-map agreement | 636 (62.66%) | 477 (57.06%) |
-| Symmetry-aware bond-change agreement | 636 (62.66%) | 480 (57.42%) |
+| Exact bond-change agreement | 553 (54.48%) | 429 (51.32%) |
+| Symmetry-aware whole-map agreement | 635 (62.56%) | 478 (57.18%) |
+| Symmetry-aware bond-change agreement | 635 (62.56%) | 481 (57.54%) |
 
 | RDT Pro metric | Balanced (1,015 reactions) | Unbalanced (836 reactions) |
 | --- | ---: | ---: |
