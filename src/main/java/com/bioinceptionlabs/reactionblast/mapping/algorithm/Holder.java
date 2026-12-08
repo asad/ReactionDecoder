@@ -59,6 +59,7 @@ public class Holder extends Debugger implements Cloneable, Serializable {
     private final EBIMatrix fpSimMatrixWithoutHydrogen;
     private final int row;
     private final int coloumn;
+    private final boolean useCdkMcs;
 
     /*
      Local methods
@@ -90,8 +91,15 @@ public class Holder extends Debugger implements Cloneable, Serializable {
             ReactionContainer reactionContainer,
             BestMatch bestMatchContainer,
             HydrogenFreeFingerPrintContainer hydFPFree) throws IOException {
+        this(theory, reactionID, eductCounter, productCounter, reactionContainer,
+                bestMatchContainer, hydFPFree, false);
+    }
 
-        this(eductCounter.size(), productCounter.size());
+    Holder(IMappingAlgorithm theory, String reactionID, List<String> eductCounter,
+            List<String> productCounter, ReactionContainer reactionContainer,
+            BestMatch bestMatchContainer, HydrogenFreeFingerPrintContainer hydFPFree, boolean useCdkMcs)
+            throws IOException {
+        this(eductCounter.size(), productCounter.size(), useCdkMcs);
         this.theory = theory;
         this.reactionID = reactionID;
         this.eductCounter = eductCounter;
@@ -109,8 +117,13 @@ public class Holder extends Debugger implements Cloneable, Serializable {
      * @param column
      */
     public Holder(int row, int column) {
+        this(row, column, false);
+    }
+
+    private Holder(int row, int column, boolean useCdkMcs) {
         this.row = row;
         this.coloumn = column;
+        this.useCdkMcs = useCdkMcs;
         this.graphSimilarityMatrix = new EBIMatrix(row, column);
         this.stereoMatrix = new EBIMatrix(row, column);
         this.cliqueMatrix = new EBIMatrix(row, column);
@@ -121,6 +134,11 @@ public class Holder extends Debugger implements Cloneable, Serializable {
         this.mappingMolPair = new ArrayList<>();
         LOGGER.debug("initialize the Matrix");
         initialize();
+    }
+
+    /** Returns whether pairwise MCS should try CDK first for this reaction. */
+    public boolean usesCdkMcs() {
+        return useCdkMcs;
     }
 
     /**
@@ -169,7 +187,7 @@ public class Holder extends Debugger implements Cloneable, Serializable {
     }
 
     private void setFingerprintAndMolMapping() {
-        // Pre-cache trimmed names and fingerprints to avoid redundant lookups
+        // Look up names and fingerprints once per molecule.
         int eSize = eductCounter.size();
         int pSize = productCounter.size();
         String[] eNames = new String[eSize];
@@ -192,7 +210,6 @@ public class Holder extends Debugger implements Cloneable, Serializable {
                 LOGGER.error(SEVERE, null, ex);
             }
         }
-        // Single combined loop for fingerprint similarity + mol mapping
         for (int i = 0; i < eSize; i++) {
             for (int j = 0; j < pSize; j++) {
                 try {
@@ -238,7 +255,7 @@ public class Holder extends Debugger implements Cloneable, Serializable {
      */
     @Override
     public Object clone() throws CloneNotSupportedException {
-        Holder mhClone = new Holder(this.row, this.coloumn);
+        Holder mhClone = new Holder(this.row, this.coloumn, this.useCdkMcs);
         mhClone.setTheory(this.getTheory());
         mhClone.reactionID = this.reactionID;
 

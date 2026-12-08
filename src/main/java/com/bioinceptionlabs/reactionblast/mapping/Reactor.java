@@ -1,7 +1,3 @@
-/*
- * Reactor - consolidated reactor and helper classes.
- * Merged: AbstractReactor (inlined), Debugger, MappingHandler into Reactor
- */
 package com.bioinceptionlabs.reactionblast.mapping;
 
 import com.bioinceptionlabs.reactionblast.mapping.IMappingAlgorithm;
@@ -22,18 +18,22 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import org.openscience.cdk.AtomRef;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IAtomContainerSet;
 import org.openscience.cdk.interfaces.IBond;
 import org.openscience.cdk.interfaces.IMapping;
+import org.openscience.cdk.interfaces.IPseudoAtom;
 import org.openscience.cdk.interfaces.IReaction;
+import org.openscience.cdk.isomorphism.matchers.IQueryAtom;
 import org.openscience.cdk.layout.StructureDiagramGenerator;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
 import org.openscience.cdk.smiles.SmiFlavor;
@@ -94,10 +94,10 @@ public class Reactor extends BasicDebugger implements Serializable {
     private Integer productAtomCounter;
     private int delta;
     private boolean balanceFlag;
+    private boolean completedResidualMapping;
     private IReaction reactionWithUniqueSTOICHIOMETRY;
     private final SmilesGenerator smiles;
 
-    //~--- constructors -------------------------------------------------------
     /**
      *
      * @param reaction Reaction
@@ -110,6 +110,16 @@ public class Reactor extends BasicDebugger implements Serializable {
             boolean partialMapping,
             IMappingAlgorithm algorithm)
             throws Exception {
+        this(reaction, partialMapping, algorithm, false);
+    }
+
+    Reactor(IReaction reaction, boolean partialMapping, IMappingAlgorithm algorithm, boolean useCdkMcs)
+            throws Exception {
+        this(reaction, partialMapping, algorithm, useCdkMcs, false);
+    }
+
+    Reactor(IReaction reaction, boolean partialMapping, IMappingAlgorithm algorithm,
+            boolean useCdkMcs, boolean refinePartners) throws Exception {
         if (partialMapping) {
             //else CDKToBeam throws an error "Aromatic bond connects non-aromatic atomic atoms"
             smiles = new SmilesGenerator(
@@ -150,7 +160,7 @@ public class Reactor extends BasicDebugger implements Serializable {
         expandReaction();
         checkReactionBalance();
         LOGGER.debug("|iii. Compute atom-atom Mappings");
-        calculateAtomAtomMapping();
+        calculateAtomAtomMapping(useCdkMcs, refinePartners);
         printReaction(reactionWithUniqueSTOICHIOMETRY);
         LOGGER.debug("|iv. Done|");
     }
@@ -392,22 +402,23 @@ public class Reactor extends BasicDebugger implements Serializable {
     }
 
     @SuppressWarnings("deprecation")
-    private void calculateAtomAtomMapping() throws IOException, Exception {
+    private void calculateAtomAtomMapping(boolean useCdkMcs, boolean refinePartners) throws IOException, Exception {
 
         try {
             IReaction reactionCopy = copyReaction(reactionWithUniqueSTOICHIOMETRY, partialMapping);
             CalculationProcess calP
-                    = new CalculationProcess(partialMapping, reactionCopy, getAlgorithm());
+                    = new CalculationProcess(partialMapping, reactionCopy, getAlgorithm(), useCdkMcs);
             delta = calP.getDelta();
             IReaction mappedReaction = calP.getMappedReaction();
-            reactionWithUniqueSTOICHIOMETRY = getMapping(mappedReaction);
+            reactionWithUniqueSTOICHIOMETRY = getMapping(mappedReaction, refinePartners);
             setReactionBlastMolMapping(calP.getReactionBlastMolMapping());
         } catch (Exception ex) {
             LOGGER.error(SEVERE, "Error in Reactor class", ex);
         }
     }
 
-    private IReaction getMapping(IReaction coreMappedReaction) throws IOException, CDKException, CloneNotSupportedException {
+    private IReaction getMapping(IReaction coreMappedReaction, boolean refinePartners)
+            throws IOException, CDKException, CloneNotSupportedException {
 
         IReaction mappedReaction = deepClone(reactionWithUniqueSTOICHIOMETRY);
         MappingHandler.cleanMapping(mappedReaction);
@@ -418,6 +429,12 @@ public class Reactor extends BasicDebugger implements Serializable {
         int counter = 1;
 
         counter = MappingHandler.setMappingFlags(mappedReaction, reactionWithUniqueSTOICHIOMETRY, coreMappedReaction, counter);
+
+        if (balanceFlag) {
+            int nextLabel = completeUnambiguousHeavyAtomPairs(mappedReaction, counter);
+            completedResidualMapping = nextLabel != counter;
+            counter = nextLabel;
+        }
 
         /*
         * This section set the mappingMap ID for the unmapped atoms
@@ -539,39 +556,115 @@ public class Reactor extends BasicDebugger implements Serializable {
          */
         counter = markUnMappedHAtoms(mappedReaction, counter);
 
-        /*
-        * Create atom-atom mappingMap objects to be stored in a map
-        *
-         */
+        Map<String, IAtom> productAtomsById = new HashMap<>();
+        for (IAtomContainer product : mappedReaction.getProducts().atomContainers()) {
+            for (IAtom atom : product.atoms()) {
+                if (atom.getID() != null) {
+                    productAtomsById.putIfAbsent(atom.getID(), atom);
+                }
+            }
+        }
+
         Map<IAtom, IAtom> mappings = new HashMap<>();
         for (IAtomContainer ac1 : mappedReaction.getReactants().atomContainers()) {
             for (IAtom atom1 : ac1.atoms()) {
-                IAtom atom2 = getContainerAtomByID(mappedReaction.getProducts(), atom1.getID());
+                IAtom atom2 = productAtomsById.get(atom1.getID());
                 if (atom2 != null) {
                     mappings.put(atom1, atom2);
                 }
             }
         }
 
-        /*
-         * Store atom-atom mappingMap objects in the reaction
-         *
-         */
+        if (refinePartners) {
+            MappedPartnerRefinement.improve(mappedReaction, mappings);
+        }
         mappings.keySet().stream().filter((key)
                 -> (key != null && mappings.get(key) != null)).map((key)
                 -> mappedReaction.getBuilder().newInstance(IMapping.class, key, mappings.get(key))).forEachOrdered((mappingObject) -> {
             mappedReaction.addMapping(mappingObject);
         });
 
-        /*
-        * Canonical labelling of each molecule is done and mappingMap number corresponds to the lables
-        *
-         */
         counter = setCanonicalMappingLabels(mappedReaction);
         return mappedReaction;
     }
 
-//~--- get methods --------------------------------------------------------
+    /** Completes residual pairs whose element and isotope identify one partner on each side. */
+    static int completeUnambiguousHeavyAtomPairs(IReaction reaction, int nextLabel) {
+        if (Thread.currentThread().isInterrupted() || !hasUnmatchedHeavyAtom(reaction.getReactants())) {
+            return nextLabel;
+        }
+
+        ResidualHeavyAtoms reactants = collectResidualHeavyAtoms(reaction.getReactants());
+        if (reactants == null || reactants.anchors().isEmpty()) {
+            return nextLabel;
+        }
+        ResidualHeavyAtoms products = collectResidualHeavyAtoms(reaction.getProducts());
+        if (products == null || !reactants.anchors().equals(products.anchors())
+                || !reactants.unmatched().keySet().equals(products.unmatched().keySet())
+                || Thread.currentThread().isInterrupted()) {
+            return nextLabel;
+        }
+
+        for (var entry : reactants.unmatched().entrySet()) {
+            IAtom reactant = entry.getValue();
+            IAtom product = products.unmatched().get(entry.getKey());
+            String label = Integer.toString(nextLabel++);
+            reactant.setID(label);
+            product.setID(label);
+            reactant.setFlag(MAPPED, true);
+            product.setFlag(MAPPED, true);
+        }
+        return nextLabel;
+    }
+
+    private static boolean hasUnmatchedHeavyAtom(IAtomContainerSet molecules) {
+        for (IAtomContainer molecule : molecules.atomContainers()) {
+            for (IAtom atom : molecule.atoms()) {
+                if (!Objects.equals(atom.getAtomicNumber(), 1) && !atom.getFlag(MAPPED)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static ResidualHeavyAtoms collectResidualHeavyAtoms(IAtomContainerSet molecules) {
+        Map<String, ElementIsotope> anchors = new HashMap<>();
+        Map<ElementIsotope, IAtom> unmatched = new LinkedHashMap<>();
+        for (IAtomContainer molecule : molecules.atomContainers()) {
+            for (IAtom atom : molecule.atoms()) {
+                IAtom base = AtomRef.deref(atom);
+                Integer element = base.getAtomicNumber();
+                if (base instanceof IPseudoAtom || base instanceof IQueryAtom || element == null || element <= 0) {
+                    return null;
+                }
+                if (element == 1) {
+                    continue;
+                }
+                ElementIsotope type = new ElementIsotope(element, base.getMassNumber());
+                if (atom.getFlag(MAPPED)) {
+                    String label = atom.getID();
+                    if (label == null || "-1".equals(label) || anchors.putIfAbsent(label, type) != null) {
+                        return null;
+                    }
+                } else if (!"-1".equals(atom.getID()) || unmatched.putIfAbsent(type, atom) != null) {
+                    return null;
+                }
+            }
+        }
+        return new ResidualHeavyAtoms(anchors, unmatched);
+    }
+
+    private record ElementIsotope(int element, Integer massNumber) {}
+
+    private record ResidualHeavyAtoms(Map<String, ElementIsotope> anchors,
+            Map<ElementIsotope, IAtom> unmatched) {}
+
+    /** Reports whether the mapping was completed after the common-subgraph search. */
+    boolean hasCompletedResidualMapping() {
+        return completedResidualMapping;
+    }
+
     /**
      *
      * @return reactantSet expanded STOICHIOMETRY
@@ -933,20 +1026,6 @@ public class Reactor extends BasicDebugger implements Serializable {
      */
     private void setReactionBlastMolMapping(MoleculeMoleculeMapping reactionBlastMolMapping) {
         this.reactionBlastMolMapping = reactionBlastMolMapping;
-    }
-
-    private IAtom getContainerAtomByID(IAtomContainerSet products, String mappingID) {
-        if (mappingID == null) {
-            return null;
-        }
-        for (IAtomContainer ac : products.atomContainers()) {
-            for (IAtom atom : ac.atoms()) {
-                if (mappingID.equals(atom.getID())) {
-                    return atom;
-                }
-            }
-        }
-        return null;
     }
 
     private int setCanonicalMappingLabels(IReaction mappedReaction) throws CDKException {
@@ -1877,85 +1956,50 @@ public class Reactor extends BasicDebugger implements Serializable {
             return counter;
         }
 
-        /**
-         *
-         * @param MappedReaction
-         * @param ReactionWithUniqueSTOICHIOMETRY
-         * @param coreMappedReaction
-         * @param counter
-         * @return
-         */
+        /** Labels a core mapping only when both atoms are present in the reference reaction. */
         @SuppressWarnings("deprecation")
-        protected static int setMappingFlags(IReaction MappedReaction, IReaction ReactionWithUniqueSTOICHIOMETRY, IReaction coreMappedReaction, int counter) {
-            IAtomContainerSet expEductSet = ReactionWithUniqueSTOICHIOMETRY.getReactants();
-            IAtomContainerSet expProductSet = ReactionWithUniqueSTOICHIOMETRY.getProducts();
-
-            for (IMapping map : coreMappedReaction.mappings()) {
-
-                IAtom I_Atom = (IAtom) map.getChemObject(0);
-                IAtom J_Atom = (IAtom) map.getChemObject(1);
-
-
-                if (I_Atom != null && J_Atom != null) {
-
-                    /*
-                     * Mapping the Reactants 
-                     */
-                    boolean eFlag = false;
-                    IAtom firstAtom = null;
-                    IAtom secondAtom = null;
-                    for (int eMol = 0; eMol < expEductSet.getAtomContainerCount(); eMol++) {
-                        IAtomContainer eMolecule = expEductSet.getAtomContainer(eMol);
-                        for (int eAtom = 0; eAtom < eMolecule.getAtomCount(); eAtom++) {
-                            if (I_Atom.getID().trim().equalsIgnoreCase(eMolecule.getAtom(eAtom).getID().trim())) {
-
-                                String atomLabel = Integer.toString(counter);
-
-                                firstAtom = MappedReaction.getReactants().getAtomContainer(eMol).getAtom(eAtom);
-                                firstAtom.setID(atomLabel);
-                                firstAtom.setFlag(MAPPED, true);
-                                eFlag = true;
-                                break;
-                            }
-                        }
-
-                        if (eFlag) {
-                            break;
-                        }
-
-                    }
-                    /*
-                     * Mapping the Products 
-                     */
-                    boolean pFlag = false;
-                    for (int pMol = 0; pMol < expProductSet.getAtomContainerCount(); pMol++) {
-                        IAtomContainer pMolecule = expProductSet.getAtomContainer(pMol);
-                        for (int pAtom = 0; pAtom < pMolecule.getAtomCount(); pAtom++) {
-
-                            if (J_Atom.getID().trim().equalsIgnoreCase(pMolecule.getAtom(pAtom).getID().trim())) {
-
-                                String atomLabel = Integer.toString(counter);
-
-
-                                secondAtom = MappedReaction.getProducts().getAtomContainer(pMol).getAtom(pAtom);
-                                secondAtom.setID(atomLabel);
-                                secondAtom.setFlag(MAPPED, true);
-                                counter++;
-                                pFlag = true;
-                                break;
-                            }
-                        }
-
-                        if (pFlag) {
-                            break;
-                        }
-
-                    }
+        protected static int setMappingFlags(IReaction mappedReaction, IReaction referenceReaction,
+                IReaction coreMappedReaction, int counter) {
+            for (IMapping mapping : coreMappedReaction.mappings()) {
+                if (!(mapping.getChemObject(0) instanceof IAtom coreReactant)
+                        || !(mapping.getChemObject(1) instanceof IAtom coreProduct)) {
+                    continue;
                 }
 
+                IAtom reactant = findCorrespondingAtom(referenceReaction.getReactants(),
+                        mappedReaction.getReactants(), coreReactant.getID());
+                IAtom product = findCorrespondingAtom(referenceReaction.getProducts(),
+                        mappedReaction.getProducts(), coreProduct.getID());
+                if (reactant == null || product == null) {
+                    continue;
+                }
+
+                String atomLabel = Integer.toString(counter++);
+                reactant.setID(atomLabel);
+                reactant.setFlag(MAPPED, true);
+                product.setID(atomLabel);
+                product.setFlag(MAPPED, true);
             }
 
             return counter;
+        }
+
+        private static IAtom findCorrespondingAtom(IAtomContainerSet reference, IAtomContainerSet mapped,
+                String atomID) {
+            if (atomID == null) {
+                return null;
+            }
+            String label = atomID.trim();
+            for (int moleculeIndex = 0; moleculeIndex < reference.getAtomContainerCount(); moleculeIndex++) {
+                IAtomContainer molecule = reference.getAtomContainer(moleculeIndex);
+                for (int atomIndex = 0; atomIndex < molecule.getAtomCount(); atomIndex++) {
+                    String referenceID = molecule.getAtom(atomIndex).getID();
+                    if (referenceID != null && label.equalsIgnoreCase(referenceID.trim())) {
+                        return mapped.getAtomContainer(moleculeIndex).getAtom(atomIndex);
+                    }
+                }
+            }
+            return null;
         }
     }
 

@@ -1,3 +1,9 @@
+RDT v4.2.0 (8 December 2026)
+---------------------------
+- Correct atom-pair validation and bond-change scoring.
+- Improve atom pairing around bond changes.
+- Reduce repeated work during mapping.
+
 RDT v4.1.0 (4 December 2026)
 ---------------------------
 - Update to CDK 2.14.1 and SMSD 8.2.1. Requires Java 25.

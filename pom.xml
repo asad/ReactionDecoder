@@ -4,13 +4,12 @@
     <groupId>com.bioinceptionlabs</groupId>
     <artifactId>rdt</artifactId>
     <description>Reaction Decoder Tool</description>
-    <version>4.1.0</version>
+    <url>https://github.com/asad/ReactionDecoder</url>
+    <version>4.2.0</version>
     <packaging>jar</packaging>
     <properties>
         <jdk.version>25</jdk.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
         <cdk.version>2.14.1</cdk.version>
         <mainClass>com.bioinceptionlabs.aamtool.ReactionDecoder</mainClass>
         <surefire.groups></surefire.groups>
@@ -19,11 +18,10 @@
     </properties>
     
     <scm>
-        <connection>scm:git:git://github.com/asad/ReactionDecoder.git</connection>
-        <developerConnection>scm:git:git@github.com:asad/ReactionDecoder.git
-        </developerConnection>
+        <connection>scm:git:https://github.com/asad/ReactionDecoder.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/asad/ReactionDecoder.git</developerConnection>
         <url>https://github.com/asad/ReactionDecoder.git</url>
-        <tag>HEAD</tag>
+        <tag>v4.2.0</tag>
     </scm>
     <issueManagement>
         <url>https://github.com/asad/ReactionDecoder/issues</url>

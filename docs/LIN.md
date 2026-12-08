@@ -4,6 +4,32 @@ The Golden dataset from Lin et al. contains 1,851 curated, atom-mapped reactions
 
 The RDF SHA-256 is `4e287d49b70791ec30acee6d12babc26a8b7d15bd5730a3a4464e78e43eb74ce`.
 
+## Scoring
+
+The mapper receives each reaction with its reference atom labels removed. The scorer uses component and atom positions in the original structures. It compares bond formations, cleavages and order changes after translating product atom positions through each map. The bond-change score excludes bonds with an unmapped endpoint.
+
+A valid mapping is a non-empty, one-to-one correspondence between atoms of the same element. A complete map covers every non-hydrogen atom and wildcard on both sides and preserves the isotopes of mapped atoms. Exact atom mapping requires the same set of atom pairs. The symmetry-aware score requires one consistent graph alignment for the entire map or bond-change set. It preserves the structures as recorded, including element, isotope, charge, aromatic bond type, tetrahedral stereo and double-bond stereo. Query constraints and other stereo sites retain their recorded positions. Atom-pair rates use all reference pairs.
+
+## RDT v4.2.0
+
+The open-source mapper was evaluated on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. Completeness is reported on balanced inputs because a one-to-one map cannot cover both sides when the heavy-atom counts differ.
+
+| Metric | Balanced (1,015) | Unbalanced (836) | All inputs (1,851) |
+| --- | ---: | ---: | ---: |
+| Reactions with a valid map | 1,012 / 1,015 (99.70%) | 836 / 836 (100.00%) | 1,848 / 1,851 (99.84%) |
+| Reactions with a complete map | 987 / 1,015 (97.24%) | — | — |
+| Symmetry-aware whole-map agreement | 734 / 1,015 (72.32%) | 486 / 836 (58.13%) | 1,220 / 1,851 (65.91%) |
+| Symmetry-aware bond-change agreement | 734 / 1,015 (72.32%) | 489 / 836 (58.49%) | 1,223 / 1,851 (66.07%) |
+
+| Agreement measure | All inputs | Complete maps (987) |
+| --- | ---: | ---: |
+| Exact atom mapping | 480 / 1,851 (25.93%) | 249 / 987 (25.23%) |
+| Symmetry-aware whole-map agreement | 1,220 / 1,851 (65.91%) | 734 / 987 (74.37%) |
+| Exact bond-change agreement | 1,071 / 1,851 (57.86%) | 636 / 987 (64.44%) |
+| Symmetry-aware bond-change agreement | 1,223 / 1,851 (66.07%) | 734 / 987 (74.37%) |
+
+Reference atom pairs at their original positions were covered for 39,699 / 41,320 (96.08%) and matched for 31,859 / 41,320 (77.10%).
+
 ## RDT v4.1.0
 
 The v4.1.0 mapper was evaluated on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The scorer accepted 944 complete maps and 895 partial maps and rejected 12. Both scoring methods use the same predictions.
@@ -22,10 +48,6 @@ The v4.1.0 mapper was evaluated on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The sc
 | Reference atom pairs matched | 31,240 / 41,320 (75.61%) |
 | Exact molecule correspondence | 1,534 / 1,851 (82.87%) |
 | Exact reaction-centre agreement | 1,047 / 1,851 (56.56%) |
-
-The mapper receives each reaction with its reference atom labels removed. The scorer uses component and atom positions in the original structures. It compares bond formations, cleavages and order changes after translating product atom positions through each map. The bond-change score excludes bonds with an unmapped endpoint.
-
-A valid mapping is a non-empty, one-to-one correspondence between atoms of the same element. A complete map covers every non-hydrogen atom and wildcard on both sides and preserves the isotopes of mapped atoms. Exact atom mapping requires the same set of atom pairs. The symmetry-aware score requires one consistent graph alignment for the entire map or bond-change set. It preserves the structures as recorded, including element, isotope, charge, aromatic bond type, tetrahedral stereo and double-bond stereo. Query constraints and other stereo sites retain their recorded positions. Atom-pair rates use all reference pairs.
 
 ## Proprietary RDT Pro v6.11.0
 
@@ -47,6 +69,8 @@ Both all-reaction agreement rates include the declined reaction in the denominat
 | Conserved-core agreement on partial maps | 794 / 836 (94.98%) |
 
 ## Results by heavy-atom balance
+
+The [v4.2.0 table](#rdt-v420) reports the current open-source results.
 
 A reaction is heavy-atom balanced when the original reactant and product sides have the same atom counts by element, ignoring hydrogen. The cohort sizes include failed mappings.
 
@@ -101,16 +125,17 @@ Zou et al. (November 2026 preprint) test whether the reference is present in eac
 
 ## Reproduce the open-source RDT run
 
-Run ranges in separate JVMs to keep memory use within the default heap.
+Run the Lin benchmark from the v4.2.0 checkout with JDK 25.
 
 ```sh
-for offset in 0 450 900 1350 1800
-do
-  mvn -P benchmarks '-Dtest=GoldenDatasetBenchmarkTest#benchmarkGoldenDataset' \
-    -Dgolden.skip="$offset" -Dgolden.max=450 \
-    -Dgolden.results="target/lin-rdt-$offset.tsv" test || exit
-done
+mvn -P benchmarks '-Dtest=GoldenDatasetBenchmarkTest#benchmarkGoldenDataset' \
+  -Dgolden.results=target/lin-rdt.tsv test
 ```
+
+Use `-Dgolden.balance=balanced` or `-Dgolden.balance=unbalanced` to score
+one heavy-atom balance group. To split the dataset across JVMs, set
+`-Dgolden.skip` and `-Dgolden.max` for each range and use a separate TSV
+output path for each run.
 
 ## Score another mapper
 

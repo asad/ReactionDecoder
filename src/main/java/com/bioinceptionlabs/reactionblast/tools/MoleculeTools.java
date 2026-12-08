@@ -62,6 +62,9 @@ public final class MoleculeTools {
          * @param mappings
          */
         public static void printAtomAtomMapping(Map<IAtom, IAtom> mappings) {
+            if (!LOGGER.isDebugEnabled()) {
+                return;
+            }
             StringBuilder sb = new StringBuilder();
             sb.append(NEW_LINE);
             mappings.entrySet().stream().map((m) -> {
@@ -78,6 +81,9 @@ public final class MoleculeTools {
          * @param reaction
          */
         protected static void printReaction(IReaction reaction) {
+            if (!LOGGER.isDebugEnabled()) {
+                return;
+            }
             IAtomContainerSet Educt = reaction.getReactants();
             IAtomContainerSet Product = reaction.getProducts();
 
@@ -132,6 +138,9 @@ public final class MoleculeTools {
          * @param mol
          */
         protected static void printAtoms(IAtomContainer mol) {
+            if (!LOGGER.isDebugEnabled()) {
+                return;
+            }
             StringBuilder sb = new StringBuilder();
             sb.append("Atom: ");
             for (IAtom a : mol.atoms()) {
@@ -151,7 +160,9 @@ public final class MoleculeTools {
          * @param molecule
          */
         protected static void printMolecule(IAtomContainer molecule) {
-
+            if (!LOGGER.isDebugEnabled()) {
+                return;
+            }
             StringBuilder sb = new StringBuilder();
             sb.append("AtomContainer ").append(molecule.getID()).append(": ").append(molecule.getAtomCount()).append(NEW_LINE);
 

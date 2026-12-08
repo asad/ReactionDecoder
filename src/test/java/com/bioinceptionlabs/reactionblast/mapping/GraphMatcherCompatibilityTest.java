@@ -5,23 +5,76 @@ package com.bioinceptionlabs.reactionblast.mapping;
 
 import com.bioinceptionlabs.reactionblast.mapping.ReactionContainer.BestMatchContainer;
 import com.bioinceptionlabs.reactionblast.mapping.ReactionContainer.HydrogenFreeFingerPrintContainer;
+import com.bioinceptionlabs.reactionblast.mapping.algorithm.GameTheoryEngine.GameTheoryMatrix;
 import com.bioinceptionlabs.reactionblast.mapping.algorithm.Holder;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Set;
 import org.junit.Test;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IBond;
+import org.openscience.cdk.interfaces.IReaction;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
 import org.openscience.cdk.smiles.SmilesParser;
 import org.openscience.smsd.AtomAtomMapping;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 
 public class GraphMatcherCompatibilityTest {
+
+    @Test
+    public void rejectsAStaleMapBeforeRemovingAnyAtoms() throws Exception {
+        var builder = SilentChemObjectBuilder.getInstance();
+        var parser = new SmilesParser(builder);
+        var reactant = parser.parseSmiles("CC");
+        var product = parser.parseSmiles("CC");
+        var staleReactant = parser.parseSmiles("C");
+        relabelAtoms(reactant, 1);
+        relabelAtoms(product, 10);
+        relabelAtoms(staleReactant, 20);
+
+        var matcher = new GraphMatcher.GraphMatching("stale-pair", reactant, product, "", true);
+        var savedMapping = GraphMatcher.GraphMatching.class.getDeclaredField("bestAtomMappingList");
+        savedMapping.setAccessible(true);
+        var pairs = new LinkedHashMap<IAtom, IAtom>();
+        pairs.put(reactant.getAtom(0), product.getAtom(0));
+        pairs.put(staleReactant.getAtom(0), product.getAtom(1));
+        savedMapping.set(matcher, pairs);
+        var reaction = builder.newInstance(IReaction.class);
+
+        assertThrows(RuntimeException.class, () -> matcher.removeMatchedAtomsAndUpdateAAM(reaction));
+        assertEquals(2, reactant.getAtomCount());
+        assertEquals(2, product.getAtomCount());
+        assertEquals(0, reaction.getMappingCount());
+    }
+
+    @Test
+    public void clearsCachedAtomPairsForAnExhaustedFragment() throws Exception {
+        var builder = SilentChemObjectBuilder.getInstance();
+        var reaction = new SmilesParser(builder).parseReactionSmiles("CC>>CC");
+        reaction.setID("exhausted-fragment");
+        var matrix = new GameTheoryMatrix(IMappingAlgorithm.MAX, reaction, true);
+        var holder = matrix.getMatrixHolder();
+        var reactant = holder.getReactionContainer().getEduct(0);
+        var product = holder.getReactionContainer().getProduct(0);
+        var pairs = new AtomAtomMapping(reactant, product);
+        pairs.put(reactant.getAtom(0), product.getAtom(0));
+        holder.getBestMatchContainer().putBestMapping(0, 0, pairs);
+        holder.getGraphSimilarityMatrix().setValue(0, 0, 0.5);
+        holder.getReactionContainer().putEduct(0, builder.newAtomContainer());
+
+        matrix.UpdateMatrix(List.of(), holder, true);
+
+        assertFalse(holder.getBestMatchContainer().containsKey(0, 0));
+        assertEquals(0.0, holder.getGraphSimilarityMatrix().getValue(0, 0), 0.0);
+    }
 
     @Test
     public void mcsThreadRepairsLegacyAromaticFlags() throws Exception {
@@ -89,6 +142,49 @@ public class GraphMatcherCompatibilityTest {
 
         assertNotNull(solution);
         assertEquals(0, solution.getAtomAtomMapping().getCount());
+    }
+
+    @Test
+    public void cdkMcsUsesASeparateCacheFromSmsd() throws Exception {
+        SmilesParser parser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        IAtomContainer query = parser.parseSmiles("CCO");
+        IAtomContainer target = parser.parseSmiles("COC");
+        relabelAtoms(query, 1);
+        relabelAtoms(target, 10);
+        String smsdId = "cache-smsd";
+        String cdkId = "cache-cdk";
+        MappingDiagnostics.resetReaction(smsdId);
+        MappingDiagnostics.resetReaction(cdkId);
+
+        GraphMatcher.MCSThread smsd = new GraphMatcher.MCSThread(
+                IMappingAlgorithm.MAX, 0, 0, query, target, smsdId, IMappingAlgorithm.MAX.name(), 1);
+        GraphMatcher.MCSThread cdk = new GraphMatcher.MCSThread(
+                IMappingAlgorithm.MAX, 0, 0, query, target, cdkId, IMappingAlgorithm.MAX.name(), 1, true);
+
+        assertEquals(2, smsd.mcs().getAtomAtomMapping().getCount());
+        assertEquals(2, cdk.mcs().getAtomAtomMapping().getCount());
+        assertEquals(0, MappingDiagnostics.snapshot(smsdId).cdkMcsSearches);
+        MappingDiagnostics.ReactionSnapshot cdkSnapshot = MappingDiagnostics.snapshot(cdkId);
+        assertEquals(1, cdkSnapshot.cdkMcsSearches);
+        assertEquals(1, cdkSnapshot.cdkMcsResults);
+    }
+
+    @Test
+    public void emptyCdkMcsFallsBackToSmsd() throws Exception {
+        SmilesParser parser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        IAtomContainer query = parser.parseSmiles("CC");
+        IAtomContainer target = parser.parseSmiles("NN");
+        relabelAtoms(query, 1);
+        relabelAtoms(target, 10);
+        String reactionId = "empty-cdk-mcs";
+        MappingDiagnostics.resetReaction(reactionId);
+        GraphMatcher.MCSThread thread = new GraphMatcher.MCSThread(
+                IMappingAlgorithm.MAX, 0, 0, query, target, reactionId, IMappingAlgorithm.MAX.name(), 1, true);
+
+        assertEquals(0, thread.mcs().getAtomAtomMapping().getCount());
+        MappingDiagnostics.ReactionSnapshot snapshot = MappingDiagnostics.snapshot(reactionId);
+        assertEquals(1, snapshot.cdkMcsSearches);
+        assertEquals(0, snapshot.cdkMcsResults);
     }
 
     @Test

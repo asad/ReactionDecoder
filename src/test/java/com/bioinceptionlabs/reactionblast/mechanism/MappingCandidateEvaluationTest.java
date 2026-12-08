@@ -9,14 +9,18 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import org.junit.Test;
 import org.openscience.cdk.exception.CDKException;
+import org.openscience.cdk.silent.SilentChemObjectBuilder;
+import org.openscience.cdk.smiles.SmilesParser;
 
 import static com.bioinceptionlabs.reactionblast.mechanism.ReactionMechanismTool.collectMappingSolutions;
+import static com.bioinceptionlabs.reactionblast.mechanism.ReactionMechanismTool.estimateQuickScore;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static java.util.concurrent.CompletableFuture.failedFuture;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.openscience.smsd.ExtAtomContainerManipulator.aromatizeMolecule;
 
 public class MappingCandidateEvaluationTest {
 
@@ -61,6 +65,33 @@ public class MappingCandidateEvaluationTest {
         } finally {
             Thread.interrupted();
         }
+    }
+
+    @Test
+    public void alternateKekuleFormsHaveNoQuickBondOrderChanges() throws Exception {
+        var parser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        var reaction = parser.parseReactionSmiles("[CH:1]1=[CH:2][CH:3]=[CH:4][CH:5]=[CH:6]1"
+                + ">>[CH:1]1[CH:2]=[CH:3][CH:4]=[CH:5][CH:6]=1");
+        var reactant = reaction.getReactants().getAtomContainer(0);
+        var product = reaction.getProducts().getAtomContainer(0);
+        aromatizeMolecule(reactant);
+        aromatizeMolecule(product);
+
+        assertEquals(0, estimateQuickScore(reaction, null).orderChangeEstimate());
+
+        product.getBond(0).setIsInRing(false);
+        assertEquals(1, estimateQuickScore(reaction, null).orderChangeEstimate());
+
+        product.getBond(0).setOrder(reactant.getBond(0).getOrder());
+        assertEquals(0, estimateQuickScore(reaction, null).orderChangeEstimate());
+    }
+
+    @Test
+    public void etheneHydrogenationHasAQuickBondOrderChange() throws Exception {
+        var parser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        var reaction = parser.parseReactionSmiles("[CH2:1]=[CH2:2]>>[CH3:1][CH3:2]");
+
+        assertEquals(1, estimateQuickScore(reaction, null).orderChangeEstimate());
     }
 
     private static MappingSolution solution(IMappingAlgorithm algorithm) {

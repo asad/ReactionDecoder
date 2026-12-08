@@ -29,9 +29,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,7 +50,6 @@ import org.openscience.cdk.interfaces.IMapping;
 import org.openscience.cdk.interfaces.IReaction;
 import org.openscience.cdk.tools.ILoggingTool;
 import static org.openscience.cdk.tools.LoggingToolFactory.createLoggingTool;
-import static org.openscience.cdk.tools.manipulator.AtomContainerSetManipulator.getAllAtomContainers;
 import static org.openscience.cdk.tools.manipulator.AtomContainerSetManipulator.getAtomCount;
 import org.openscience.smsd.BondEnergies;
 import static org.openscience.smsd.BondEnergies.getInstance;
@@ -60,16 +57,15 @@ import com.bioinceptionlabs.reactionblast.fingerprints.PatternFingerprinter.IFea
 import com.bioinceptionlabs.reactionblast.fingerprints.IPatternFingerprinter;
 import com.bioinceptionlabs.reactionblast.tools.StandardizeReaction;
 import com.bioinceptionlabs.reactionblast.mapping.CallableAtomMappingTool;
+import com.bioinceptionlabs.reactionblast.mapping.HeavyAtomMappingCoverage;
 import com.bioinceptionlabs.reactionblast.mapping.MappingDiagnostics;
 import com.bioinceptionlabs.reactionblast.mapping.Reactor;
 import com.bioinceptionlabs.reactionblast.mapping.IMappingAlgorithm;
 import static com.bioinceptionlabs.reactionblast.mapping.IMappingAlgorithm.USER_DEFINED;
-import com.bioinceptionlabs.reactionblast.tools.StandardizeReaction;
 import static java.lang.Integer.parseInt;
 import static java.lang.Math.abs;
 import static java.lang.System.getProperty;
 
-import static org.openscience.cdk.tools.manipulator.AtomContainerManipulator.getAtomArray;
 import org.openscience.smsd.ExtAtomContainerManipulator;
 import org.openscience.cdk.smiles.SmiFlavor;
 import org.openscience.cdk.smiles.SmilesGenerator;
@@ -92,8 +88,6 @@ public class ReactionMechanismTool implements Serializable {
     private MappingSolution selectedMapping;
     private Collection<MappingSolution> allSolutions;
     private final boolean accept_no_change;
-
-    // ---- Toolkit-agnostic constructors (ReactionGraph) ----
 
     /**
      * Toolkit-agnostic constructor. Pass a ReactionGraph from any toolkit.
@@ -134,8 +128,6 @@ public class ReactionMechanismTool implements Serializable {
         this(com.bioinceptionlabs.reactionblast.cdk.CDKAdapter.toCDK(reactionGraph),
                 forcedMapping, true, false, checkComplex, false, new StandardizeReaction());
     }
-
-    // ---- CDK constructors (backward compatible) ----
 
     /**
      *
@@ -234,7 +226,8 @@ public class ReactionMechanismTool implements Serializable {
             ExtAtomContainerManipulator.setNullHCountToZero(a);
         }
 
-        if (!isBalanced(reaction)) {
+        boolean balancedInput = isBalanced(reaction);
+        if (!balancedInput) {
             LOGGER.info("Atoms not balanced in the input reaction: {0}; "
                     + "unbalanced reaction may result in erroneous bond change assumptions!", reaction.getID());
             if (!forcedMapping) {
@@ -281,14 +274,14 @@ public class ReactionMechanismTool implements Serializable {
                         onlyCoreMappingByMCS, checkComplex);
                 Map<IMappingAlgorithm, Reactor> solutions = amt.getSolutions();
                 long evaluationStart = currentTimeMillis();
-                List<EvaluationCandidate> orderedSolutions = orderSolutionsForEvaluation(solutions);
-                List<EvaluationCandidate> candidates = collectCandidatesForEvaluation(orderedSolutions);
+                List<EvaluationCandidate> orderedSolutions = orderSolutionsForEvaluation(solutions, balancedInput);
+                List<EvaluationCandidate> candidates = collectCandidatesForEvaluation(orderedSolutions, balancedInput);
 
                 LOGGER.debug("!!!!Calculating Best Mapping Model!!!!");
                 for (MappingSolution mappingSolution : computeMappingSolutions(candidates,
                         generate2D, generate3D)) {
                     LOGGER.debug("===considerMappingSolution===");
-                    boolean selected = considerMappingSolution(mappingSolution);
+                    boolean selected = considerMappingSolution(mappingSolution, balancedInput);
                     LOGGER.debug("is solution: " + mappingSolution.getAlgorithmID()
                             + " selected: " + selected);
                 }
@@ -376,25 +369,11 @@ public class ReactionMechanismTool implements Serializable {
     }
 
     /**
-     * Determines if a new mapping solution should replace the current best.
-     *
-     * Chemical rationale (Occam's razor for reaction mapping):
-     * 1. Prefer fewer total bond changes (simplest mechanism)
-     * 2. Among equal bond changes, prefer fewer fragment changes (less molecular rearrangement)
-     * 3. Among equal fragments, prefer lower bond energy change (thermodynamic favorability)
-     * 4. Use stereo changes and carbon bond changes as tiebreakers
-     *
-     * Special cases: transporters (no bond changes), identity reactions,
-     * and reactions with only stereo changes are handled first.
+     * Compares mapping candidates by heavy-atom coverage on balanced inputs
+     * and by bond changes, fragment sizes, bond energy and stereochemistry.
      */
-    private boolean isChangeFeasible(MappingSolution ms) {
+    private boolean isChangeFeasible(MappingSolution ms, boolean balancedInput) {
 
-        /*
-        * This condition is valuble to trace graph isomorphism as only min algorithm checks this change. the idea is to
-        * assume a change if rest of the algorithm detects no change.
-        *
-        * TODO: check what is the impact if this logic if there are only stereo changes in a reaction.
-         */
         if (this.selectedMapping != null) {
             LOGGER.debug(NEW_LINE + " selectedMapping.getAlgorithmID().description() " + selectedMapping.getAlgorithmID().description());
             LOGGER.debug(" selectedMapping.getTotalStereoChanges() " + selectedMapping.getTotalStereoChanges());
@@ -413,6 +392,15 @@ public class ReactionMechanismTool implements Serializable {
         LOGGER.debug(" ms.getTotalFragmentChanges() " + ms.getTotalFragmentChanges());
         LOGGER.debug(" ms.getTotalChanges() " + ms.getTotalChanges());
         LOGGER.debug(" Total Carbon Bond Changes " + ms.getTotalCarbonBondChanges());
+
+        if (selectedMapping != null && balancedInput) {
+            int selectedPairs = HeavyAtomMappingCoverage.measure(selectedMapping.getReaction()).mappedAtoms();
+            int candidatePairs = HeavyAtomMappingCoverage.measure(ms.getReaction()).mappedAtoms();
+            if (candidatePairs != selectedPairs) {
+                return candidatePairs > selectedPairs
+                        && (accept_no_change || ms.getTotalBondChanges() > 0 || ms.getTotalStereoChanges() > 0);
+            }
+        }
 
         /*
          * only transporter reactions where we expect no bond change
@@ -435,9 +423,6 @@ public class ReactionMechanismTool implements Serializable {
             return false;
         }
 
-        /*
-        * if this is the first solution then accept it
-         */
         if (this.selectedMapping == null) {
             LOGGER.info("Condition Default " + ms.getAlgorithmID().description());
             LOGGER.debug("CASE: Condition Default");
@@ -490,7 +475,6 @@ public class ReactionMechanismTool implements Serializable {
             return true;
         } else if (this.selectedMapping.getTotalBondChanges() == ms.getTotalBondChanges()
                 && this.selectedMapping.getTotalFragmentChanges() > ms.getTotalFragmentChanges()) {
-            /* && this.selectedMapping.getBondEnergyChange() > ms.getBondEnergyChange()) {*/
             LOGGER.info("Condition 8 " + ms.getAlgorithmID().description());
             LOGGER.debug("CASE: Condition 8");
             return true;
@@ -557,7 +541,7 @@ public class ReactionMechanismTool implements Serializable {
 
     private double getTotalBondChange(IPatternFingerprinter fingerprint) throws CDKException {
         double total = 0;
-        total = fingerprint.getFeatures().stream().map((key) -> key.getWeight()).filter((val) -> (val > 0.)).map((val) -> val).reduce(total, (accumulator, _item) -> accumulator + _item); //&& !key.contains("H")
+        total = fingerprint.getFeatures().stream().map((key) -> key.getWeight()).filter((val) -> (val > 0.)).map((val) -> val).reduce(total, (accumulator, _item) -> accumulator + _item);
         return total;
     }
 
@@ -567,7 +551,7 @@ public class ReactionMechanismTool implements Serializable {
                 || key.getPattern().contains("C=C")
                 || key.getPattern().contains("C#C")
                 || key.getPattern().contains("C%C")
-                || key.getPattern().contains("C@C"))).map((key) -> key.getWeight()).filter((val) -> (val > 0.)).map((val) -> val).reduce(total, (accumulator, _item) -> accumulator + _item); //&& !key.contains("H")
+                || key.getPattern().contains("C@C"))).map((key) -> key.getWeight()).filter((val) -> (val > 0.)).map((val) -> val).reduce(total, (accumulator, _item) -> accumulator + _item);
         return (int) total;
     }
 
@@ -579,7 +563,6 @@ public class ReactionMechanismTool implements Serializable {
                 double val = feature.getWeight();
                 String key = feature.getPattern();
                 if (val > 0) {
-//                    LOGGER.debug("BOND BROKEN/FORMED: " + key + " : " + val);
                     if (key.contains("-") || key.contains("%") || key.contains("@")) {
                         String[] temp = null;
                         if (key.contains("-")) {
@@ -695,39 +678,40 @@ public class ReactionMechanismTool implements Serializable {
     }
 
     private List<EvaluationCandidate> orderSolutionsForEvaluation(
-            Map<IMappingAlgorithm, Reactor> solutions) {
+            Map<IMappingAlgorithm, Reactor> solutions, boolean balancedInput) {
         List<EvaluationCandidate> ordered = snapshotCandidates(solutions);
-        ordered.sort(evaluationCandidateComparator(isIdentityLike(ordered)));
+        if (ordered.size() > 1) {
+            ordered.sort(evaluationCandidateComparator(isIdentityLike(ordered), balancedInput));
+        }
         return ordered;
     }
 
     private List<EvaluationCandidate> collectCandidatesForEvaluation(
-            List<EvaluationCandidate> orderedSolutions) {
+            List<EvaluationCandidate> orderedSolutions, boolean balancedInput) {
+        if (orderedSolutions.size() <= 1) {
+            return orderedSolutions;
+        }
         List<EvaluationCandidate> candidates = new ArrayList<>();
         Map<String, EvaluationCandidate> uniqueCandidates = new LinkedHashMap<>();
 
         for (EvaluationCandidate candidate : orderedSolutions) {
-            if (!candidate.coverage.isComplete() || !candidate.coverage.isBalancedMapped()) {
+            if (!candidate.coverage.isComplete()) {
                 LOGGER.debug("Unmapped atoms present in this reaction" + "(" + candidate.algorithm + ") algorithm.");
             }
-            if (shouldSkipInferiorCoverage(candidate.coverage)) {
-                LOGGER.debug("Skipping " + candidate.algorithm + " scoring due to inferior mapping coverage");
-                continue;
-            }
 
-            String dedupeKey = candidate.coverage.getMappedAtoms()
-                    + ":" + candidate.coverage.getUnmappedAtoms()
+            String dedupeKey = candidate.coverage.mappedAtoms()
+                    + ":" + unmappedAtoms(candidate.coverage)
                     + ":" + candidate.signature;
-            if (uniqueCandidates.containsKey(dedupeKey)) {
+            EvaluationCandidate previous = uniqueCandidates.putIfAbsent(dedupeKey, candidate);
+            if (previous != null) {
                 LOGGER.debug("Skipping duplicate mapping candidate from " + candidate.algorithm
-                        + " equivalent to " + uniqueCandidates.get(dedupeKey).algorithm);
+                        + " equivalent to " + previous.algorithm);
                 continue;
             }
 
-            uniqueCandidates.put(dedupeKey, candidate);
             candidates.add(candidate);
         }
-        return limitCandidatesForFullScoring(candidates, isIdentityLike(candidates));
+        return limitCandidatesForFullScoring(candidates, balancedInput);
     }
 
     private List<EvaluationCandidate> snapshotCandidates(Map<IMappingAlgorithm, Reactor> solutions) {
@@ -739,9 +723,17 @@ public class ReactionMechanismTool implements Serializable {
                 LOGGER.warn("Reactor is NULL");
                 continue;
             }
+            if (reactor.getDelta() < 0) {
+                LOGGER.debug("Skipping failed mapping strategy " + algorithm);
+                continue;
+            }
             try {
                 IReaction mappedReaction = reactor.getReactionWithAtomAtomMapping();
-                MappingCoverage coverage = summarizeCoverage(mappedReaction);
+                HeavyAtomMappingCoverage coverage = HeavyAtomMappingCoverage.measure(mappedReaction);
+                if (!coverage.valid()) {
+                    LOGGER.debug("Skipping " + algorithm + " due to invalid atom pairs");
+                    continue;
+                }
                 String signature = canonicalMappingSignature(mappedReaction);
                 QuickScore quickScore = estimateQuickScore(mappedReaction, reactor);
                 candidates.add(new EvaluationCandidate(
@@ -857,10 +849,10 @@ public class ReactionMechanismTool implements Serializable {
                 bcc.getEnergyDelta());
     }
 
-    private Comparator<EvaluationCandidate> evaluationCandidateComparator(boolean identityLike) {
+    private Comparator<EvaluationCandidate> evaluationCandidateComparator(boolean identityLike, boolean balancedInput) {
         return Comparator
                 .<EvaluationCandidate>comparingInt(candidate -> candidate.coverage.isComplete() ? 0 : 1)
-                .thenComparingInt(candidate -> candidate.coverage.isBalancedMapped() ? 0 : 1)
+                .thenComparingInt(candidate -> balancedInput ? -candidate.coverage.mappedAtoms() : 0)
                 .thenComparingInt(candidate -> candidate.quickScore.totalScore())
                 .thenComparingInt(candidate -> candidate.quickScore.bondChangeEstimate)
                 .thenComparingInt(candidate -> candidate.quickScore.orderChangeEstimate)
@@ -868,8 +860,8 @@ public class ReactionMechanismTool implements Serializable {
                 .thenComparingInt(candidate -> candidate.quickScore.unmappedBondPenalty)
                 .thenComparingInt(candidate -> candidate.quickScore.carbonBondChangeEstimate)
                 .thenComparingInt(candidate -> -candidate.quickScore.mappedBondCount)
-                .thenComparingInt(candidate -> -candidate.coverage.getMappedAtoms())
-                .thenComparingInt(candidate -> candidate.coverage.getUnmappedAtoms())
+                .thenComparingInt(candidate -> -candidate.coverage.mappedAtoms())
+                .thenComparingInt(candidate -> unmappedAtoms(candidate.coverage))
                 .thenComparingInt(candidate -> algorithmPriority(candidate.algorithm, identityLike))
                 .thenComparing(candidate -> candidate.signature);
     }
@@ -884,21 +876,20 @@ public class ReactionMechanismTool implements Serializable {
     }
 
     private List<EvaluationCandidate> limitCandidatesForFullScoring(
-            List<EvaluationCandidate> candidates,
-            boolean identityLike) {
-        if (candidates.size() <= 1) {
-            return candidates;
+            List<EvaluationCandidate> ranked, boolean balancedInput) {
+        if (ranked.size() <= 1) {
+            return ranked;
         }
 
-        List<EvaluationCandidate> ranked = new ArrayList<>(candidates);
-        ranked.sort(evaluationCandidateComparator(identityLike));
+        boolean identityLike = isIdentityLike(ranked);
+        ranked.sort(evaluationCandidateComparator(identityLike, balancedInput));
 
         if (hasDominantTopCandidate(ranked, identityLike)) {
             LOGGER.debug("Top candidate dominates quick-score ranking; scoring 1 candidate only");
             return new ArrayList<>(ranked.subList(0, 1));
         }
 
-        if (candidates.size() <= DEFAULT_FULL_SCORING_CANDIDATES) {
+        if (ranked.size() <= DEFAULT_FULL_SCORING_CANDIDATES) {
             return ranked;
         }
 
@@ -918,9 +909,9 @@ public class ReactionMechanismTool implements Serializable {
             }
         }
 
-        if (retained.size() < candidates.size()) {
+        if (retained.size() < ranked.size()) {
             LOGGER.debug("Reduced full bond-change scoring from "
-                    + candidates.size() + " to " + retained.size() + " candidate(s)");
+                    + ranked.size() + " to " + retained.size() + " candidate(s)");
         }
         return retained;
     }
@@ -932,10 +923,10 @@ public class ReactionMechanismTool implements Serializable {
 
         EvaluationCandidate best = ranked.get(0);
         EvaluationCandidate challenger = ranked.get(1);
-        if (!best.coverage.isComplete() || !best.coverage.isBalancedMapped()) {
+        if (!best.coverage.isComplete()) {
             return false;
         }
-        if (!challenger.coverage.isComplete() || !challenger.coverage.isBalancedMapped()) {
+        if (!challenger.coverage.isComplete()) {
             return true;
         }
         return !best.quickScore.isNear(challenger.quickScore)
@@ -950,49 +941,48 @@ public class ReactionMechanismTool implements Serializable {
         EvaluationCandidate best = ranked.get(0);
         EvaluationCandidate challenger = ranked.get(1);
         return best.coverage.isComplete() == challenger.coverage.isComplete()
-                && best.coverage.isBalancedMapped() == challenger.coverage.isBalancedMapped()
                 && best.quickScore.hasEquivalentCoreScore(challenger.quickScore)
                 && !best.signature.equals(challenger.signature);
     }
 
-    private QuickScore estimateQuickScore(IReaction reaction, Reactor reactor) {
+    static QuickScore estimateQuickScore(IReaction reaction, Reactor reactor) {
         if (reaction == null) {
             return new QuickScore(Integer.MAX_VALUE, Integer.MAX_VALUE,
                     Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, 0);
         }
 
-        Map<String, BondDescriptor> reactantBonds = collectMappedBondDescriptors(reaction.getReactants());
-        Map<String, BondDescriptor> productBonds = collectMappedBondDescriptors(reaction.getProducts());
-        Set<String> allBondKeys = new TreeSet<>();
-        allBondKeys.addAll(reactantBonds.keySet());
-        allBondKeys.addAll(productBonds.keySet());
+        BondSummary reactants = summariseBonds(reaction.getReactants());
+        BondSummary products = summariseBonds(reaction.getProducts());
+        Map<String, BondDescriptor> productBonds = products.mappedBonds();
+        int mappedBondCount = reactants.mappedBonds().size() + productBonds.size();
 
         int bondChangeEstimate = 0;
         int orderChangeEstimate = 0;
         int carbonBondChangeEstimate = 0;
-        for (String bondKey : allBondKeys) {
-            BondDescriptor reactantBond = reactantBonds.get(bondKey);
-            BondDescriptor productBond = productBonds.get(bondKey);
-            if (reactantBond == null || productBond == null) {
+        for (Map.Entry<String, BondDescriptor> entry : reactants.mappedBonds().entrySet()) {
+            BondDescriptor reactantBond = entry.getValue();
+            BondDescriptor productBond = productBonds.remove(entry.getKey());
+            if (productBond == null) {
                 bondChangeEstimate++;
-                if ((reactantBond != null && reactantBond.carbonOnly)
-                        || (productBond != null && productBond.carbonOnly)) {
+                if (reactantBond.carbonOnly) {
                     carbonBondChangeEstimate++;
                 }
-                continue;
-            }
-            if (!reactantBond.sameType(productBond)) {
+            } else if (!reactantBond.sameType(productBond)) {
                 orderChangeEstimate++;
                 if (reactantBond.carbonOnly && productBond.carbonOnly) {
                     carbonBondChangeEstimate++;
                 }
             }
         }
+        bondChangeEstimate += productBonds.size();
+        for (BondDescriptor formedBond : productBonds.values()) {
+            if (formedBond.carbonOnly) {
+                carbonBondChangeEstimate++;
+            }
+        }
 
         int fragmentPenalty = reactor != null ? Math.max(0, reactor.getDelta()) : 0;
-        int unmappedBondPenalty = countUnmappedBondPenalty(reaction.getReactants())
-                + countUnmappedBondPenalty(reaction.getProducts());
-        int mappedBondCount = reactantBonds.size() + productBonds.size();
+        int unmappedBondPenalty = reactants.unmappedBondCount() + products.unmappedBondCount();
         return new QuickScore(
                 bondChangeEstimate,
                 orderChangeEstimate,
@@ -1002,8 +992,9 @@ public class ReactionMechanismTool implements Serializable {
                 mappedBondCount);
     }
 
-    private Map<String, BondDescriptor> collectMappedBondDescriptors(IAtomContainerSet containers) {
+    private static BondSummary summariseBonds(IAtomContainerSet containers) {
         Map<String, BondDescriptor> descriptors = new LinkedHashMap<>();
+        int unmappedBondCount = 0;
         for (IAtomContainer container : containers.atomContainers()) {
             for (IBond bond : container.bonds()) {
                 if (bond == null) {
@@ -1014,13 +1005,19 @@ public class ReactionMechanismTool implements Serializable {
                 if (begin == null || end == null) {
                     continue;
                 }
-                if ("H".equals(begin.getSymbol()) || "H".equals(end.getSymbol())) {
+                boolean beginIsHydrogen = "H".equals(begin.getSymbol());
+                boolean endIsHydrogen = "H".equals(end.getSymbol());
+                if (beginIsHydrogen && endIsHydrogen) {
                     continue;
                 }
 
                 int beginMap = getAtomMapNumber(begin);
                 int endMap = getAtomMapNumber(end);
                 if (beginMap <= 0 || endMap <= 0) {
+                    unmappedBondCount++;
+                    continue;
+                }
+                if (beginIsHydrogen || endIsHydrogen) {
                     continue;
                 }
 
@@ -1030,36 +1027,14 @@ public class ReactionMechanismTool implements Serializable {
                 descriptors.put(key, new BondDescriptor(
                         toBondOrderValue(bond),
                         bond.isAromatic(),
+                        bond.isInRing(),
                         "C".equals(begin.getSymbol()) && "C".equals(end.getSymbol())));
             }
         }
-        return descriptors;
+        return new BondSummary(descriptors, unmappedBondCount);
     }
 
-    private int countUnmappedBondPenalty(IAtomContainerSet containers) {
-        int penalty = 0;
-        for (IAtomContainer container : containers.atomContainers()) {
-            for (IBond bond : container.bonds()) {
-                if (bond == null) {
-                    continue;
-                }
-                IAtom begin = bond.getBegin();
-                IAtom end = bond.getEnd();
-                if (begin == null || end == null) {
-                    continue;
-                }
-                if ("H".equals(begin.getSymbol()) && "H".equals(end.getSymbol())) {
-                    continue;
-                }
-                if (getAtomMapNumber(begin) <= 0 || getAtomMapNumber(end) <= 0) {
-                    penalty++;
-                }
-            }
-        }
-        return penalty;
-    }
-
-    private int toBondOrderValue(IBond bond) {
+    private static int toBondOrderValue(IBond bond) {
         if (bond == null || bond.getOrder() == null) {
             return 0;
         }
@@ -1077,7 +1052,7 @@ public class ReactionMechanismTool implements Serializable {
         }
     }
 
-    private boolean considerMappingSolution(MappingSolution mappingSolution) throws Exception {
+    private boolean considerMappingSolution(MappingSolution mappingSolution, boolean balancedInput) throws Exception {
         if (mappingSolution == null) {
             return false;
         }
@@ -1086,7 +1061,7 @@ public class ReactionMechanismTool implements Serializable {
         }
 
         LOGGER.info("MA: " + mappingSolution.getAlgorithmID().description());
-        boolean changeFeasible = isChangeFeasible(mappingSolution);
+        boolean changeFeasible = isChangeFeasible(mappingSolution, balancedInput);
         if (changeFeasible) {
             if (this.selectedMapping != null) {
                 this.selectedMapping.setChosen(false);
@@ -1152,28 +1127,8 @@ public class ReactionMechanismTool implements Serializable {
         }
     }
 
-    private MappingCoverage summarizeCoverage(IReaction reaction) {
-        if (reaction == null) {
-            return new MappingCoverage(0, 0, 0, 0);
-        }
-        return new MappingCoverage(
-                getTotalNonHydrogenAtomCount(reaction.getReactants()),
-                getTotalNonHydrogenAtomCount(reaction.getProducts()),
-                getMappedNonHydrogenAtomCount(reaction.getReactants()),
-                getMappedNonHydrogenAtomCount(reaction.getProducts()));
-    }
-
-    private boolean shouldSkipInferiorCoverage(MappingCoverage candidateCoverage) {
-        if (selectedMapping == null || selectedMapping.getReaction() == null) {
-            return false;
-        }
-        MappingCoverage selectedCoverage = summarizeCoverage(selectedMapping.getReaction());
-        if (selectedCoverage.isComplete() && selectedCoverage.isBalancedMapped()) {
-            return !candidateCoverage.isComplete()
-                    || !candidateCoverage.isBalancedMapped()
-                    || candidateCoverage.getMappedAtoms() < selectedCoverage.getMappedAtoms();
-        }
-        return false;
+    private static int unmappedAtoms(HeavyAtomMappingCoverage coverage) {
+        return coverage.reactantAtoms() + coverage.productAtoms() - 2 * coverage.mappedAtoms();
     }
 
     private boolean hasEquivalentSelectionScore(MappingSolution selected, MappingSolution candidate) {
@@ -1181,8 +1136,8 @@ public class ReactionMechanismTool implements Serializable {
             return false;
         }
 
-        MappingCoverage selectedCoverage = summarizeCoverage(selected.getReaction());
-        MappingCoverage candidateCoverage = summarizeCoverage(candidate.getReaction());
+        HeavyAtomMappingCoverage selectedCoverage = HeavyAtomMappingCoverage.measure(selected.getReaction());
+        HeavyAtomMappingCoverage candidateCoverage = HeavyAtomMappingCoverage.measure(candidate.getReaction());
 
         return selected.getTotalBondChanges() == candidate.getTotalBondChanges()
                 && selected.getTotalFragmentChanges() == candidate.getTotalFragmentChanges()
@@ -1192,9 +1147,7 @@ public class ReactionMechanismTool implements Serializable {
                 && selected.getTotalChanges() == candidate.getTotalChanges()
                 && Double.compare(selected.getBondEnergySum(), candidate.getBondEnergySum()) == 0
                 && Double.compare(selected.getEnergyDelta(), candidate.getEnergyDelta()) == 0
-                && selectedCoverage.getMappedAtoms() == candidateCoverage.getMappedAtoms()
-                && selectedCoverage.isComplete() == candidateCoverage.isComplete()
-                && selectedCoverage.isBalancedMapped() == candidateCoverage.isBalancedMapped();
+                && selectedCoverage.equals(candidateCoverage);
     }
 
     private boolean hasPreferredCanonicalMapping(MappingSolution candidate, MappingSolution selected) {
@@ -1258,7 +1211,7 @@ public class ReactionMechanismTool implements Serializable {
         return side + ":" + moleculeIndex + ":" + atomIndex;
     }
 
-    private int getAtomMapNumber(IAtom atom) {
+    private static int getAtomMapNumber(IAtom atom) {
         if (atom == null) {
             return 0;
         }
@@ -1295,94 +1248,17 @@ public class ReactionMechanismTool implements Serializable {
         return 0;
     }
 
-    @SuppressWarnings("deprecation")
-    private int getMappedNonHydrogenAtomCount(IAtomContainerSet mol) {
-        List<IAtomContainer> allAtomContainers = getAllAtomContainers(mol);
-        int count = 0;
-        for (IAtomContainer ac : allAtomContainers) {
-            IAtom[] atomArray = getAtomArray(ac);
-            for (IAtom atom : atomArray) {
-                if (atom.getSymbol().equalsIgnoreCase("H")) {
-                    continue;
-                }
-                Object atomAtomMapping = atom.getProperty(ATOM_ATOM_MAPPING);
-                if (atom.getFlag(MAPPED)) {
-                    count++;
-                } else if (atomAtomMapping instanceof Integer value && value > 0) {
-                    count++;
-                } else if (atomAtomMapping != null) {
-                    try {
-                        if (parseInt(atomAtomMapping.toString()) > 0) {
-                            count++;
-                        }
-                    } catch (NumberFormatException ignore) {
-                        // Non-numeric mapping markers do not count toward coverage.
-                    }
-                }
-            }
-        }
-        return count;
-    }
-
-    private int getTotalNonHydrogenAtomCount(IAtomContainerSet mol) {
-        int count = 0;
-        List<IAtomContainer> allAtomContainers = getAllAtomContainers(mol);
-        for (IAtomContainer ac : allAtomContainers) {
-            IAtom[] atomArray = getAtomArray(ac);
-            for (IAtom atom : atomArray) {
-                if (!atom.getSymbol().equalsIgnoreCase("H")) {
-                    count++;
-                }
-            }
-        }
-        return count;
-    }
-
-    private static final class MappingCoverage {
-
-        private final int reactantAtoms;
-        private final int productAtoms;
-        private final int mappedReactantAtoms;
-        private final int mappedProductAtoms;
-
-        private MappingCoverage(int reactantAtoms, int productAtoms,
-                int mappedReactantAtoms, int mappedProductAtoms) {
-            this.reactantAtoms = reactantAtoms;
-            this.productAtoms = productAtoms;
-            this.mappedReactantAtoms = mappedReactantAtoms;
-            this.mappedProductAtoms = mappedProductAtoms;
-        }
-
-        private boolean isComplete() {
-            return mappedReactantAtoms == reactantAtoms
-                    && mappedProductAtoms == productAtoms;
-        }
-
-        private boolean isBalancedMapped() {
-            return mappedReactantAtoms == mappedProductAtoms;
-        }
-
-        private int getMappedAtoms() {
-            return mappedReactantAtoms + mappedProductAtoms;
-        }
-
-        private int getUnmappedAtoms() {
-            return (reactantAtoms - mappedReactantAtoms)
-                    + (productAtoms - mappedProductAtoms);
-        }
-    }
-
     private static final class EvaluationCandidate {
 
         private final IMappingAlgorithm algorithm;
         private final Reactor reactor;
         private final IReaction mappedReaction;
-        private final MappingCoverage coverage;
+        private final HeavyAtomMappingCoverage coverage;
         private final String signature;
         private final QuickScore quickScore;
 
         private EvaluationCandidate(IMappingAlgorithm algorithm, Reactor reactor,
-                IReaction mappedReaction, MappingCoverage coverage,
+                IReaction mappedReaction, HeavyAtomMappingCoverage coverage,
                 String signature, QuickScore quickScore) {
             this.algorithm = algorithm;
             this.reactor = reactor;
@@ -1393,7 +1269,7 @@ public class ReactionMechanismTool implements Serializable {
         }
     }
 
-    private static final class QuickScore {
+    static final class QuickScore {
 
         private final int bondChangeEstimate;
         private final int orderChangeEstimate;
@@ -1412,6 +1288,10 @@ public class ReactionMechanismTool implements Serializable {
             this.fragmentPenalty = fragmentPenalty;
             this.unmappedBondPenalty = unmappedBondPenalty;
             this.mappedBondCount = mappedBondCount;
+        }
+
+        int orderChangeEstimate() {
+            return orderChangeEstimate;
         }
 
         private int totalScore() {
@@ -1443,22 +1323,27 @@ public class ReactionMechanismTool implements Serializable {
         }
     }
 
+    private record BondSummary(Map<String, BondDescriptor> mappedBonds, int unmappedBondCount) {
+    }
+
     private static final class BondDescriptor {
 
         private final int order;
         private final boolean aromatic;
+        private final boolean inRing;
         private final boolean carbonOnly;
 
-        private BondDescriptor(int order, boolean aromatic, boolean carbonOnly) {
+        private BondDescriptor(int order, boolean aromatic, boolean inRing, boolean carbonOnly) {
             this.order = order;
             this.aromatic = aromatic;
+            this.inRing = inRing;
             this.carbonOnly = carbonOnly;
         }
 
         private boolean sameType(BondDescriptor other) {
             return other != null
-                    && order == other.order
-                    && aromatic == other.aromatic;
+                    && aromatic == other.aromatic
+                    && (order == other.order || aromatic && inRing && other.inRing);
         }
     }
 }

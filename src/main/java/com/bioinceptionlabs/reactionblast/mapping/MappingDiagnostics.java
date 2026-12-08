@@ -73,6 +73,14 @@ public final class MappingDiagnostics {
                 .actualMcsSearches.incrementAndGet();
     }
 
+    static void recordCdkMcsSearch(String reactionId, boolean accepted) {
+        ReactionStats stats = reactionStats(reactionId);
+        stats.cdkMcsSearches.incrementAndGet();
+        if (accepted) {
+            stats.cdkMcsResults.incrementAndGet();
+        }
+    }
+
     public static void recordQuickMappingCall(String reactionId, String algorithm) {
         reactionStats(reactionId)
                 .algorithmStats(algorithm)
@@ -117,6 +125,8 @@ public final class MappingDiagnostics {
         private final ConcurrentMap<String, AlgorithmStats> algorithms = new ConcurrentHashMap<>();
         private final AtomicLong mappingPhaseMillis = new AtomicLong();
         private final AtomicLong evaluationPhaseMillis = new AtomicLong();
+        private final AtomicLong cdkMcsSearches = new AtomicLong();
+        private final AtomicLong cdkMcsResults = new AtomicLong();
 
         private AlgorithmStats algorithmStats(String algorithm) {
             String key = algorithm == null ? "UNKNOWN" : algorithm;
@@ -133,7 +143,7 @@ public final class MappingDiagnostics {
                     reactionId,
                     mappingPhaseMillis.get(),
                     evaluationPhaseMillis.get(),
-                    algorithmSnapshots);
+                    algorithmSnapshots, cdkMcsSearches.get(), cdkMcsResults.get());
         }
     }
 
@@ -230,15 +240,24 @@ public final class MappingDiagnostics {
         public final long mappingPhaseMillis;
         public final long evaluationPhaseMillis;
         public final List<AlgorithmSnapshot> algorithms;
+        public final long cdkMcsSearches;
+        public final long cdkMcsResults;
 
         public ReactionSnapshot(String reactionId,
                 long mappingPhaseMillis,
                 long evaluationPhaseMillis,
                 List<AlgorithmSnapshot> algorithms) {
+            this(reactionId, mappingPhaseMillis, evaluationPhaseMillis, algorithms, 0, 0);
+        }
+
+        private ReactionSnapshot(String reactionId, long mappingPhaseMillis, long evaluationPhaseMillis,
+                List<AlgorithmSnapshot> algorithms, long cdkMcsSearches, long cdkMcsResults) {
             this.reactionId = reactionId;
             this.mappingPhaseMillis = mappingPhaseMillis;
             this.evaluationPhaseMillis = evaluationPhaseMillis;
             this.algorithms = Collections.unmodifiableList(new ArrayList<>(algorithms));
+            this.cdkMcsSearches = cdkMcsSearches;
+            this.cdkMcsResults = cdkMcsResults;
         }
     }
 

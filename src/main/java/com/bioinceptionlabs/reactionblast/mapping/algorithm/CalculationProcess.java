@@ -62,7 +62,7 @@ import static com.bioinceptionlabs.reactionblast.mapping.IMappingAlgorithm.MIXTU
 import static com.bioinceptionlabs.reactionblast.mapping.IMappingAlgorithm.RINGS;
 
 /**
- * Combines CalculationProcess and CaseHandler (merged from CaseHandler.java).
+ * Prepares a reaction and calculates its atom mapping with the selected strategy.
  *
  * @contact Syed Asad Rahman, BioInception.
  * @author Syed Asad Rahman <info@bioinceptionlabs.com>
@@ -78,7 +78,6 @@ public class CalculationProcess implements Serializable {
     private MoleculeMoleculeMapping reactionBlastMolMapping;
     private final IMappingAlgorithm algorithm;
 
-    // --- Fields from CaseHandler ---
     private final Map<IRingSet, IAtomContainer> ringContainerCountR;
     private final Map<IRingSet, IAtomContainer> ringContainerCountP;
     private final IRingSet sssrEduct;
@@ -96,8 +95,13 @@ public class CalculationProcess implements Serializable {
             boolean removeHydrogen,
             IReaction reaction,
             IMappingAlgorithm algorithm) throws Intractable {
+        this(removeHydrogen, reaction, algorithm, false);
+    }
 
-        // --- CaseHandler initialization (merged) ---
+    /** Calculates a mapping with the backend preference selected from the original input. */
+    public CalculationProcess(boolean removeHydrogen, IReaction reaction,
+            IMappingAlgorithm algorithm, boolean useCdkMcs) throws Intractable {
+
         LOGGER.debug("=====CaseHandler====");
         this.reaction = reaction;
         ringContainerCountR = getRingContainerCount(reaction.getReactants());
@@ -150,34 +154,33 @@ public class CalculationProcess implements Serializable {
         }
         LOGGER.debug("=====DONE CaseHandler====");
 
-        // --- CalculationProcess initialization ---
         LOGGER.debug("=====CalculationProcess====");
         this.removeHydrogen = removeHydrogen;
         LOGGER.debug(NEW_LINE + "|++++++++++++++++++++++++++++|");
         LOGGER.debug("Performing Atom-Atom Mapping ....... " + reaction.getID() + " .......");
         LOGGER.debug(NEW_LINE + "|++++++++++++++++++++++++++++|");
         this.algorithm = algorithm;
-        run();
+        run(useCdkMcs);
         LOGGER.debug("=====Done CalculationProcess====");
     }
 
-    private void run() {
+    private void run(boolean useCdkMcs) {
         switch (algorithm) {
             case MIN:
                 LOGGER.debug("Processing Reaction for Local Minimum: ");
-                delta = (int) calRelation(reaction, MIN);
+                delta = (int) calRelation(reaction, MIN, useCdkMcs);
                 break;
             case MAX:
                 LOGGER.debug("Processing Reaction for Global Minimum: ");
-                delta = (int) calRelation(reaction, MAX);
+                delta = (int) calRelation(reaction, MAX, useCdkMcs);
                 break;
             case MIXTURE:
                 LOGGER.debug("Processing Reaction for Max-Mixture Model: ");
-                delta = (int) calRelation(reaction, MIXTURE);
+                delta = (int) calRelation(reaction, MIXTURE, useCdkMcs);
                 break;
             case RINGS:
                 LOGGER.debug("Processing Reaction for Ring Model: ");
-                delta = (int) calRelation(reaction, RINGS);
+                delta = (int) calRelation(reaction, RINGS, useCdkMcs);
                 break;
         }
     }
@@ -190,7 +193,7 @@ public class CalculationProcess implements Serializable {
         return reaction;
     }
 
-    private double calRelation(IReaction reaction, IMappingAlgorithm theory) {
+    private double calRelation(IReaction reaction, IMappingAlgorithm theory, boolean useCdkMcs) {
         try {
             Map<Integer, IAtomContainer> educts = new TreeMap<>();
             for (int i = 0; i < reaction.getReactantCount(); i++) {
@@ -203,7 +206,7 @@ public class CalculationProcess implements Serializable {
             }
 
             GameTheoryEngine.GameTheoryMatrix EDSH
-                    = new GameTheoryEngine.GameTheoryMatrix(theory, reaction, removeHydrogen);
+                    = new GameTheoryEngine.GameTheoryMatrix(theory, reaction, removeHydrogen, useCdkMcs);
 
             LOGGER.debug("=====AGORITHM====" + theory);
             IGameTheory gameTheory = make(theory,
@@ -237,8 +240,6 @@ public class CalculationProcess implements Serializable {
     public MoleculeMoleculeMapping getReactionBlastMolMapping() {
         return reactionBlastMolMapping;
     }
-
-    // ---- Methods merged from CaseHandler.java ----
 
     private static void initializeMolecule(IAtomContainer atomContainer) throws CDKException {
         MoleculeInitializer.initializeMolecule(atomContainer);

@@ -35,6 +35,7 @@ import java.util.concurrent.ThreadFactory;
 import org.openscience.cdk.graph.Cycles;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.interfaces.IAtomContainerSet;
 import org.openscience.cdk.interfaces.IReaction;
 import org.openscience.cdk.tools.ILoggingTool;
 import static org.openscience.cdk.tools.LoggingToolFactory.createLoggingTool;
@@ -86,13 +87,8 @@ public class CallableAtomMappingTool implements Serializable {
     }
 
     /**
-     * Funnel architecture: pick the cheapest high-value first algorithm,
-     * check quality, only run remaining algorithms if that first pass is
-     * insufficient. RINGS leads only for ring-containing reactions; otherwise
-     * MIN leads on acyclic reactions.
-     *
-     * Quality gate: if the first pass produces a near-complete mapping, accept
-     * it immediately and skip the rest of the algorithm family.
+     * Tries one strategy first on small reactions. A complete first map on
+     * balanced inputs is compared with a bond-order-sensitive alternative.
      */
     private void generateAtomAtomMapping(
             IReaction reaction,
@@ -103,9 +99,7 @@ public class CallableAtomMappingTool implements Serializable {
             return;
         }
         long mappingStart = currentTimeMillis();
-        /*
-         * Standardize the reaction ONCE.
-         */
+        boolean balancedInput = isHeavyAtomBalanced(reaction);
         IReaction standardizedReaction = null;
         try {
             standardizedReaction = standardizer.standardize(reaction);
@@ -140,33 +134,28 @@ public class CallableAtomMappingTool implements Serializable {
             return;
         }
 
-        /*
-         * Phase 1: Run RINGS first if checkComplex is true (most common case).
-         * RINGS handles ring-containing molecules best and covers ~75% of
-         * drug-like / organic reactions.
-         *
-         * Skip funnel for large multi-substrate reactions (>5 molecules)
-         * where RINGS alone is unlikely to succeed.
-         */
         int totalMolecules = standardizedReaction.getReactantCount()
                 + standardizedReaction.getProductCount();
         boolean hasRings = hasRingSystems(standardizedReaction);
         IMappingAlgorithm firstPass = (checkComplex && hasRings) ? RINGS : MIN;
+        boolean maxOnly = false;
         if (totalMolecules <= 5) {
             java.util.concurrent.Future<Reactor> phase1Future = null;
             try {
                 phase1Future = MAPPING_EXECUTOR.submit(new MappingThread(
                         "IMappingAlgorithm." + firstPass.name(),
-                        standardizedReaction, firstPass, removeHydrogen));
+                        standardizedReaction, firstPass, removeHydrogen, balancedInput));
                 Reactor firstPassResult = phase1Future.get(
                         ALGORITHM_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
                 putSolution(firstPass, firstPassResult);
 
-                if (isMappingAcceptable(firstPassResult)) {
-                    LOGGER.debug(firstPass + " mapping accepted — skipping remaining algorithms");
-                    return;
+                if (firstPassResult != null && !firstPassResult.hasCompletedResidualMapping()
+                        && isMappingAcceptable(firstPassResult.getReactionWithAtomAtomMapping())) {
+                    if (!balancedInput) {
+                        return;
+                    }
+                    maxOnly = true;
                 }
-                LOGGER.debug(firstPass + " mapping insufficient — running remaining algorithms");
             } catch (java.util.concurrent.TimeoutException e) {
                 LOGGER.warn(firstPass + " phase timed out after " + ALGORITHM_TIMEOUT_MS + "ms");
                 if (phase1Future != null) {
@@ -184,18 +173,12 @@ public class CallableAtomMappingTool implements Serializable {
             }
         }
 
-        /*
-         * Phase 2: Run remaining algorithms in parallel (only if RINGS wasn't enough).
-         * If funnel was skipped (large reaction), run all 4 algorithms.
-         */
-        boolean minAlreadyRun = solution.containsKey(MIN);
-        boolean ringsAlreadyRun = solution.containsKey(RINGS);
         IMappingAlgorithm[] remaining;
-        if (minAlreadyRun && ringsAlreadyRun) {
-            remaining = new IMappingAlgorithm[]{MAX, MIXTURE};
-        } else if (minAlreadyRun) {
+        if (maxOnly) {
+            remaining = new IMappingAlgorithm[]{MAX};
+        } else if (solution.containsKey(MIN)) {
             remaining = new IMappingAlgorithm[]{MAX, MIXTURE, RINGS};
-        } else if (ringsAlreadyRun) {
+        } else if (solution.containsKey(RINGS)) {
             remaining = new IMappingAlgorithm[]{MIN, MAX, MIXTURE};
         } else {
             remaining = new IMappingAlgorithm[]{MIN, MAX, MIXTURE, RINGS};
@@ -211,7 +194,7 @@ public class CallableAtomMappingTool implements Serializable {
                 }
                 LOGGER.debug("Submitting " + algo.description());
                 submittedFutures.add(cs.submit(new MappingThread("IMappingAlgorithm." + algo.name(),
-                        standardizedReaction, algo, removeHydrogen)));
+                        standardizedReaction, algo, removeHydrogen, balancedInput)));
                 jobCounter++;
             }
             int collected = 0;
@@ -225,7 +208,7 @@ public class CallableAtomMappingTool implements Serializable {
                         break;
                     }
                     collected++;
-                    Reactor chosen = future.get(); // already complete
+                    Reactor chosen = future.get();
                     putSolution(chosen.getAlgorithm(), chosen);
                 } catch (ExecutionException e) {
                     LOGGER.debug("Algorithm worker failed: " + e.getCause());
@@ -256,87 +239,25 @@ public class CallableAtomMappingTool implements Serializable {
     }
 
     /**
-     * Quality gate for funnel architecture.
-     * Checks if a mapping result is "good enough" to skip remaining algorithms.
-     *
-     * Criteria:
-     * 1. Reactor must not be null and must have a valid mapped reaction
-     * 2. All non-hydrogen reactant atoms must be mapped
-     * 3. Reaction must NOT be an identity/transporter (reactants ≡ products)
-     *    — identity reactions need MIN algorithm for correct zero-change detection
-     * 4. The reaction must have distinct reactants and products (not a no-op)
-     *
-     * This is a conservative gate — it accepts the RINGS result only when
-     * the mapping is complete and the reaction involves actual bond changes.
+     * Accepts a non-identity reaction only when every heavy atom on both sides has a partner.
      */
-    private boolean isMappingAcceptable(Reactor reactor) {
-        if (reactor == null) {
-            return false;
-        }
-        try {
-            IReaction mapped = reactor.getReactionWithAtomAtomMapping();
-            if (mapped == null) {
-                return false;
-            }
-
-            if (!isAtomBalanced(mapped)) {
-                LOGGER.debug("Unbalanced reaction detected — need full pipeline");
-                return false;
-            }
-
-            // Check if this is an identity/transporter reaction (reactants ≡ products).
-            // These need the full pipeline because MIN correctly detects zero change.
-            if (isIdentityReaction(mapped)) {
-                LOGGER.debug("Identity/transporter reaction detected — need full pipeline");
-                return false;
-            }
-
-            // Check that all non-H atoms in reactants have been mapped
-            int totalReactantAtoms = 0;
-            int mappedReactantAtoms = 0;
-            for (IAtomContainer ac : mapped.getReactants().atomContainers()) {
-                for (IAtom atom : ac.atoms()) {
-                    if (!"H".equals(atom.getSymbol())) {
-                        totalReactantAtoms++;
-                        if (atom.getProperty(org.openscience.cdk.CDKConstants.ATOM_ATOM_MAPPING) != null) {
-                            Object mapNum = atom.getProperty(org.openscience.cdk.CDKConstants.ATOM_ATOM_MAPPING);
-                            if (mapNum instanceof Integer && (Integer) mapNum > 0) {
-                                mappedReactantAtoms++;
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (totalReactantAtoms == 0) {
-                return false;
-            }
-
-            double mappingCoverage = (double) mappedReactantAtoms / totalReactantAtoms;
-            LOGGER.debug("RINGS mapping coverage: " + mappedReactantAtoms + "/" + totalReactantAtoms
-                    + " (" + String.format("%.1f%%", mappingCoverage * 100) + ")");
-
-            // Accept if ≥95% of atoms are mapped (allowing small gaps for reagent atoms)
-            return mappingCoverage >= 0.95;
-
-        } catch (Exception e) {
-            LOGGER.debug("Error checking mapping quality: " + e.getMessage());
-            return false;
-        }
+    static boolean isMappingAcceptable(IReaction mapped) {
+        return HeavyAtomMappingCoverage.measure(mapped).isComplete() && !isIdentityReaction(mapped);
     }
 
-    private boolean isAtomBalanced(IReaction reaction) {
-        return countAtoms(reaction.getReactants()).equals(countAtoms(reaction.getProducts()));
+    /** Uses the input sides before reagent removal or other normalisation. */
+    static boolean isHeavyAtomBalanced(IReaction reaction) {
+        return reaction != null && countHeavyElements(reaction.getReactants())
+                .equals(countHeavyElements(reaction.getProducts()));
     }
 
-    private Map<String, Integer> countAtoms(org.openscience.cdk.interfaces.IAtomContainerSet molSet) {
+    private static Map<String, Integer> countHeavyElements(IAtomContainerSet molecules) {
         Map<String, Integer> counts = new HashMap<>();
-        for (IAtomContainer container : molSet.atomContainers()) {
-            for (IAtom atom : container.atoms()) {
-                if ("H".equals(atom.getSymbol())) {
-                    continue;
+        for (IAtomContainer molecule : molecules.atomContainers()) {
+            for (IAtom atom : molecule.atoms()) {
+                if (!"H".equals(atom.getSymbol())) {
+                    counts.merge(atom.getSymbol(), 1, Integer::sum);
                 }
-                counts.merge(atom.getSymbol(), 1, Integer::sum);
             }
         }
         return counts;
@@ -353,7 +274,7 @@ public class CallableAtomMappingTool implements Serializable {
      *    preserved: "2 CC + CO → CC + 2 CO" is NOT identity even though the
      *    same SMILES strings appear on both sides.
      */
-    private boolean isIdentityReaction(IReaction reaction) {
+    private static boolean isIdentityReaction(IReaction reaction) {
         if (reaction.getReactantCount() != reaction.getProductCount()) {
             return false;
         }
@@ -430,12 +351,26 @@ public class CallableAtomMappingTool implements Serializable {
         private final IReaction cleanedReaction;
         private final IMappingAlgorithm algorithm;
         private final boolean removeHydrogen;
+        private final boolean useCdkMcs;
+        private final boolean refinePartners;
 
         MappingThread(String message, IReaction cleanedReaction,
                 IMappingAlgorithm algorithm, boolean removeHydrogen) {
+            this(message, cleanedReaction, algorithm, removeHydrogen, false, false);
+        }
+
+        MappingThread(String message, IReaction cleanedReaction,
+                IMappingAlgorithm algorithm, boolean removeHydrogen, boolean useCdkMcs) {
+            this(message, cleanedReaction, algorithm, removeHydrogen, useCdkMcs, true);
+        }
+
+        private MappingThread(String message, IReaction cleanedReaction,
+                IMappingAlgorithm algorithm, boolean removeHydrogen, boolean useCdkMcs, boolean refinePartners) {
             this.cleanedReaction = cleanedReaction;
             this.algorithm = algorithm;
             this.removeHydrogen = removeHydrogen;
+            this.useCdkMcs = useCdkMcs;
+            this.refinePartners = refinePartners;
             MT_LOGGER.info("|++++++++++++++++++++++++++++|");
             MT_LOGGER.info("|Atom Atom Mapping Tool Initialized for " + message);
         }
@@ -444,7 +379,7 @@ public class CallableAtomMappingTool implements Serializable {
         public Reactor call() throws Exception {
             try {
                 Reactor reactor;
-                reactor = new Reactor(cleanedReaction, removeHydrogen, algorithm);
+                reactor = new Reactor(cleanedReaction, removeHydrogen, algorithm, useCdkMcs, refinePartners);
                 MT_LOGGER.info("|Done " + reactor.getAlgorithm() + " |");
                 return reactor;
             } catch (Exception ex) {

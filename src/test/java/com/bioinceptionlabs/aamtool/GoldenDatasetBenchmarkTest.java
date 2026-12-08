@@ -78,6 +78,13 @@ public class GoldenDatasetBenchmarkTest {
         Map<String, ExternalMapping> externalMappings = externalMappingsFile == null
                 ? null : readExternalMappings(Path.of(externalMappingsFile));
         String resultsFile = System.getProperty("golden.results");
+        String balanceFilter = System.getProperty("golden.balance", "all");
+        HeavyAtomBalance cohort = switch (balanceFilter) {
+            case "all" -> null;
+            case "balanced" -> HeavyAtomBalance.BALANCED;
+            case "unbalanced" -> HeavyAtomBalance.UNBALANCED;
+            default -> throw new IllegalArgumentException("golden.balance must be all, balanced or unbalanced");
+        };
         List<GoldReaction> goldReactions = parseRDF(rdfUrl);
         int start = Math.min(SKIP_REACTIONS, goldReactions.size());
         int limit = MAX_REACTIONS > 0 ? Math.min(start + MAX_REACTIONS, goldReactions.size())
@@ -103,6 +110,9 @@ public class GoldenDatasetBenchmarkTest {
                 IReaction original = parseRXNBlock(gold.rxnBlock);
                 HeavyAtomBalance balance = original == null ? HeavyAtomBalance.UNKNOWN
                         : isHeavyAtomBalanced(original) ? HeavyAtomBalance.BALANCED : HeavyAtomBalance.UNBALANCED;
+                if (cohort != null && balance != cohort) {
+                    continue;
+                }
                 CaseResult result = scoreCase(caseId, gold, original, externalMappings, diagnostics);
                 results.add(result);
                 balanceCohorts.computeIfAbsent(balance, key -> new ArrayList<>()).add(result);
@@ -121,7 +131,11 @@ public class GoldenDatasetBenchmarkTest {
                     System.out.println("    predicted changes=" + result.predictedChanges());
                     System.out.println("    reference changes=" + result.referenceChanges());
                 }
-                if (results.size() % 100 == 0 || i + 1 == limit) {
+                if (cohort != null) {
+                    if (results.size() % 100 == 0) {
+                        System.out.printf("  Progress: %d %s reactions scored%n", results.size(), balanceFilter);
+                    }
+                } else if (results.size() % 100 == 0 || i + 1 == limit) {
                     System.out.printf("  Progress: %d/%d%n", results.size(), limit - start);
                 }
             }
@@ -165,6 +179,8 @@ public class GoldenDatasetBenchmarkTest {
         if (externalMappings == null) {
             System.out.println("Algorithms per reaction: " + formatDistribution(diagnostics.algorithmsPerReaction));
             System.out.println("Selected algorithms: " + formatDistribution(diagnostics.selectedAlgorithms));
+            System.out.printf(Locale.ROOT, "CDK MCS results accepted: %d of %d searches%n",
+                    diagnostics.cdkMcsResults, diagnostics.cdkMcsSearches);
             if (total > 0) {
                 System.out.printf(Locale.ROOT, "Average mapping phase: %.1f ms%n",
                         (double) diagnostics.mappingPhaseMs / total);
@@ -366,12 +382,16 @@ public class GoldenDatasetBenchmarkTest {
         private final Map<String, Integer> selectedAlgorithms = new HashMap<>();
         private long mappingPhaseMs;
         private long evaluationPhaseMs;
+        private long cdkMcsSearches;
+        private long cdkMcsResults;
 
         private void record(String caseId, MappingSolution solution) {
             MappingDiagnostics.ReactionSnapshot snapshot = MappingDiagnostics.snapshot(caseId);
             algorithmsPerReaction.merge(snapshot.algorithms.size(), 1, Integer::sum);
             mappingPhaseMs += snapshot.mappingPhaseMillis;
             evaluationPhaseMs += snapshot.evaluationPhaseMillis;
+            cdkMcsSearches += snapshot.cdkMcsSearches;
+            cdkMcsResults += snapshot.cdkMcsResults;
             if (solution != null) {
                 selectedAlgorithms.merge(solution.getAlgorithmID().name(), 1, Integer::sum);
             }

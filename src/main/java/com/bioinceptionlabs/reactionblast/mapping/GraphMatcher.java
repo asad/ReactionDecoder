@@ -1,7 +1,3 @@
-/*
- * GraphMatcher - consolidated graph matching classes.
- * Merged: Combination, GraphMatching, MCSSolution, MCSThread into GraphMatcher
- */
 package com.bioinceptionlabs.reactionblast.mapping;
 
 import com.bioinception.smsd.core.MCS;
@@ -78,6 +74,7 @@ public class GraphMatcher extends Debugger {
     private static final int SINGLE_SUBGRAPH_MATCH = 1;
     private static final long SUBGRAPH_TIMEOUT_MS = 5_000L;
     private static final long MCS_TIMEOUT_MS = 10_000L;
+    private static final long CDK_MCS_TIMEOUT_MS = MCS_TIMEOUT_MS / 2;
     /** Hard timeout per poll() call waiting for the next completed MCS pair. */
     private static final long MCS_POLL_TIMEOUT_MS = 15_000L;
     /** Overall wall-clock budget for the entire matcher() call. */
@@ -250,10 +247,7 @@ public class GraphMatcher extends Debugger {
                 return unmodifiableCollection(mcsSolutions);
             }
 
-            /*
-             * Pre-compute aromaticity and cycle counts ONCE per molecule.
-             * Previously this ran for every educt×product pair — O(E*P) redundancy.
-             */
+            // Compute aromaticity and cycle counts once per molecule.
             CycleFinder allCycles = Cycles.or(Cycles.all(),
                     Cycles.or(Cycles.relevant(), Cycles.essential()));
             Aromaticity aromaticity = new Aromaticity(daylight(), allCycles);
@@ -328,11 +322,6 @@ public class GraphMatcher extends Debugger {
                 }
             }
 
-            /*
-             * Assign the threads
-             *
-             * Use Single Thread to computed MCS as muntiple threads lock the calculations!
-             */
             int threadsAvailable = Math.max(1, getRuntime().availableProcessors() - 1);
             threadsAvailable = Math.max(1, Math.min(threadsAvailable, pairJobs.size()));
 
@@ -441,7 +430,7 @@ public class GraphMatcher extends Debugger {
                 IAtomContainer product = reactionStructureInformation.getProduct(productIndex);
                 MCSThread mcsThread = new MCSThread(mh.getTheory(),
                         substrateIndex, productIndex, educt, product,
-                        reactionId, algorithmName, invocationIndex);
+                        reactionId, algorithmName, invocationIndex, mh.usesCdkMcs());
                 mcsThread.setHasPerfectRings(pairJob.hasPerfectRings);
                 mcsThread.setEductRingCount(pairJob.numberOfCyclesEduct);
                 mcsThread.setProductRingCount(pairJob.numberOfCyclesProduct);
@@ -795,39 +784,30 @@ public class GraphMatcher extends Debugger {
          */
         @Override
         public int removeMatchedAtomsAndUpdateAAM(IReaction reaction) {
-            int delta = 0;
-
+            if (bestAtomMappingList == null || bestAtomMappingList.isEmpty()) {
+                throw new IllegalStateException("No matched atom pairs in reaction " + reaction.getID());
+            }
             LOGGER.debug("Before removing Mol Size E: " + educt.getAtomCount()
                     + " , Before removing Mol Size P: " + product.getAtomCount());
-            int beforeESize = educt.getAtomCount();
             Map<String, IAtom> eductAtomsById = indexAtomsById(educt);
             Map<String, IAtom> productAtomsById = indexAtomsById(product);
-            Map<String, IAtom> matchedAtomsById = indexAtomsById(matchedPart);
-
-            if (bestAtomMappingList != null) {
-                for (Map.Entry<IAtom, IAtom> map : bestAtomMappingList.entrySet()) {
-                    String eID = map.getKey().getID();
-                    IAtom eAtom = eductAtomsById.get(eID);
-                    String pID = map.getValue().getID();
-                    LOGGER.debug("eID " + eID + ",pID " + pID);
-                    IAtom pAtom = productAtomsById.get(pID);
-
-                    if (eAtom != null && pAtom != null) {
-                        IMapping im = SilentChemObjectBuilder.getInstance().newInstance(IMapping.class, eAtom, pAtom);
-                        reaction.addMapping(im);
-                    }
-                    if (eAtom != null) {
-                        educt.removeAtom(eAtom);
-                        eductAtomsById.remove(eID);
-                    }
-                    if (pAtom != null) {
-                        product.removeAtom(pAtom);
-                        productAtomsById.remove(pID);
-                    }
-                    delta = fragmentCount;
+            List<IMapping> atomPairs = new ArrayList<>(bestAtomMappingList.size());
+            for (Map.Entry<IAtom, IAtom> pair : bestAtomMappingList.entrySet()) {
+                IAtom reactantAtom = eductAtomsById.remove(pair.getKey().getID());
+                IAtom productAtom = productAtomsById.remove(pair.getValue().getID());
+                if (reactantAtom == null || productAtom == null) {
+                    throw new IllegalStateException("Matched atom pair is no longer present in reaction "
+                            + reaction.getID());
                 }
+                atomPairs.add(SilentChemObjectBuilder.getInstance().newInstance(IMapping.class, reactantAtom, productAtom));
+            }
+            for (IMapping pair : atomPairs) {
+                reaction.addMapping(pair);
+                educt.removeAtom((IAtom) pair.getChemObject(0));
+                product.removeAtom((IAtom) pair.getChemObject(1));
             }
 
+            Map<String, IAtom> matchedAtomsById = indexAtomsById(matchedPart);
             for (IAtom atom : educt.atoms()) {
                 IAtom matchedAtom = matchedAtomsById.get(atom.getID());
                 if (matchedAtom != null) {
@@ -839,22 +819,7 @@ public class GraphMatcher extends Debugger {
             LOGGER.debug("After removing Mol Size E: " + educt.getAtomCount()
                     + " , After removing Mol Size P: " + product.getAtomCount());
 
-            if (beforeESize == educt.getAtomCount()) {
-                try {
-                    throw new CDKException("Failed to remove matched parts between " + educt.getID() + ": "
-                            + educt.getAtomCount() + " , " + product.getID() + " : " + product.getAtomCount()
-                            + ", Mapping count: " + bestAtomMappingList.size() + "...atom ids did not matched!");
-                } catch (CDKException ex) {
-                    LOGGER.error(SEVERE, "Failed to remove matched parts between " + educt.getID() + ": "
-                            + educt.getAtomCount() + " , " + product.getID() + " : " + product.getAtomCount()
-                            + ", Mapping count: " + bestAtomMappingList.size() + "...atom ids did not matched!", ex);
-
-                    throw new RuntimeException("Failed to remove matched parts between " + educt.getID() + ": "
-                            + educt.getAtomCount() + " , " + product.getID() + " : " + product.getAtomCount()
-                            + ", Mapping count: " + bestAtomMappingList.size() + "...atom ids did not matched!", ex);
-                }
-            }
-            return delta;
+            return fragmentCount;
         }
 
         private Map<String, IAtom> indexAtomsById(IAtomContainer container) {
@@ -1068,6 +1033,7 @@ public class GraphMatcher extends Debugger {
         private final String reactionId;
         private final String algorithmName;
         private final int invocationIndex;
+        private final boolean useCdkMcs;
         private final Map<String, Integer> compound1SymbolCounts;
         private final Map<String, Integer> compound2SymbolCounts;
         private final boolean moleculesConnected;
@@ -1097,6 +1063,14 @@ public class GraphMatcher extends Debugger {
                 IAtomContainer educt, IAtomContainer product,
                 String reactionId, String algorithmName, int invocationIndex)
                 throws CloneNotSupportedException, CDKException {
+            this(theory, queryPosition, targetPosition, educt, product,
+                    reactionId, algorithmName, invocationIndex, false);
+        }
+
+        MCSThread(IMappingAlgorithm theory, int queryPosition, int targetPosition,
+                IAtomContainer educt, IAtomContainer product,
+                String reactionId, String algorithmName, int invocationIndex, boolean useCdkMcs)
+                throws CloneNotSupportedException, CDKException {
             this.compound1 = getNewContainerWithIDs(educt);
             this.compound2 = getNewContainerWithIDs(product);
             this.queryPosition = queryPosition;
@@ -1105,6 +1079,7 @@ public class GraphMatcher extends Debugger {
             this.reactionId = reactionId;
             this.algorithmName = algorithmName;
             this.invocationIndex = invocationIndex;
+            this.useCdkMcs = useCdkMcs;
             this.numberOfCyclesEduct = 0;
             this.numberOfCyclesProduct = 0;
             this.compound1SymbolCounts = countAtomsBySymbol(this.compound1);
@@ -1143,13 +1118,7 @@ public class GraphMatcher extends Debugger {
                     return singleAtomSolution;
                 }
 
-                /*
-                 * IMP: Do not perform substructure matching for disconnected molecules
-                 */
                 boolean moleculeConnected = moleculesConnected;
-                /*
-                     Check if MCS matching required or not very IMP step
-                 */
                 boolean possibleVFmatch12 = isPossibleSubgraphMatch(compound1SymbolCounts, compound2SymbolCounts);
                 LOGGER.debug("VF Matcher 1->2 " + possibleVFmatch12);
 
@@ -1270,9 +1239,6 @@ public class GraphMatcher extends Debugger {
                     }
                 }
 
-                /*
-                 * If substructure matches have failed then call MCS
-                 */
                 LOGGER.debug("==============================================");
                 LOGGER.debug("No Substructure found - switching to MCS");
                 LOGGER.debug("Q: " + getCompound1().getID()
@@ -1349,56 +1315,60 @@ public class GraphMatcher extends Debugger {
         }
 
         MCSSolution mcs() throws CDKException, CloneNotSupportedException {
-
             LOGGER.debug("=============MCS============");
-            /*
-             * 0: default Isomorphism, 1: MCSPlus, 2: VFLibMCS, 3: CDKMCS
-             */
-            IAtomContainer ac1 = duplicate(getCompound1());
-            IAtomContainer ac2 = duplicate(getCompound2());
-
-            // Guard: cannot compute MCS on empty molecules
-            if (ac1 == null || ac2 == null || ac1.getAtomCount() == 0 || ac2.getAtomCount() == 0) {
+            IAtomContainer query = getCompound1();
+            IAtomContainer target = getCompound2();
+            if (query == null || target == null || query.getAtomCount() == 0 || target.getAtomCount() == 0) {
                 return null;
             }
-                BaseMapping isomorphism;
             MatcherSettings settings = matcherSettingsFor(
                     theory,
                     numberOfCyclesEduct,
                     numberOfCyclesProduct,
                     isHasPerfectRings());
 
-            String key;
-            MCSSolution mcs;
-            AtomMatcher am;
-            BondMatcher bm;
-            am = AtomBondMatcher.atomMatcher(settings.atomType, settings.ringSizeMatch);
-            bm = AtomBondMatcher.bondMatcher(settings.bondMatch, settings.ringMatch);
-
-            key = generateUniqueKey(settings);
+            String key = generateUniqueKey(settings);
             ThreadSafeCache<String, MCSSolution> mappingCache = ThreadSafeCache.getInstance();
             MCSSolution cachedSolution = mappingCache.get(key);
             if (cachedSolution != null) {
-                LOGGER.debug("===={Aladdin} Mapping {Gini}====");
                 MappingDiagnostics.recordMcsCacheHit(reactionId, algorithmName, invocationIndex);
-                mcs = copyOldSolutionToNew(
-                        getQueryPosition(), getTargetPosition(),
-                        getCompound1(), getCompound2(),
-                        cachedSolution);
-
-            } else {
-                MCS.Options mcsOptions = new MCS.Options();
-                mcsOptions.timeoutMillis = MCS_TIMEOUT_MS;
-                mcsOptions.connectivity = moleculesConnected
-                        ? MCS.Connectivity.Connected : MCS.Connectivity.Fragments;
-                mcsOptions.objective = settings.bondMatch ? MCS.Objective.MCES : MCS.Objective.MCIS;
-                MappingDiagnostics.recordActualMcsSearch(reactionId, algorithmName, invocationIndex);
-                isomorphism = MAPPING_ENGINE.findMcs(ac1, ac2, Algorithm.VFLibMCS, am, bm, mcsOptions);
-                mcs = addMCSSolution(key, mappingCache, isomorphism);
+                return copyOldSolutionToNew(getQueryPosition(), getTargetPosition(), query, target, cachedSolution);
             }
 
-            return mcs;
-
+            IAtomContainer queryCopy = duplicate(query);
+            IAtomContainer targetCopy = duplicate(target);
+            AtomMatcher atomMatcher = AtomBondMatcher.atomMatcher(settings.atomType, settings.ringSizeMatch);
+            BondMatcher bondMatcher = AtomBondMatcher.bondMatcher(settings.bondMatch, settings.ringMatch);
+            MCS.Options mcsOptions = new MCS.Options();
+            mcsOptions.timeoutMillis = MCS_TIMEOUT_MS;
+            mcsOptions.connectivity = moleculesConnected
+                    ? MCS.Connectivity.Connected : MCS.Connectivity.Fragments;
+            mcsOptions.objective = settings.bondMatch ? MCS.Objective.MCES : MCS.Objective.MCIS;
+            MappingDiagnostics.recordActualMcsSearch(reactionId, algorithmName, invocationIndex);
+            boolean cacheable = true;
+            if (useCdkMcs && CDKMCSMapping.supports(queryCopy, targetCopy, mcsOptions)) {
+                long start = nanoTime();
+                BaseMapping cdkMapping = null;
+                try {
+                    cdkMapping = new CDKMCSMapping(queryCopy, targetCopy, atomMatcher, bondMatcher,
+                            mcsOptions, CDK_MCS_TIMEOUT_MS);
+                } catch (CDKException | IllegalArgumentException ex) {
+                    LOGGER.debug("CDK MCS could not search the pair: " + ex.getMessage());
+                }
+                cacheable = cdkMapping != null && cdkMapping.isSearchComplete();
+                boolean useCdkResult = cacheable && cdkMapping.getMappingCount() > 0;
+                MappingDiagnostics.recordCdkMcsSearch(reactionId, useCdkResult);
+                if (useCdkResult) {
+                    return addMCSSolution(key, mappingCache, cdkMapping, true);
+                }
+                mcsOptions.timeoutMillis -= TimeUnit.NANOSECONDS.toMillis(nanoTime() - start);
+                if (Thread.currentThread().isInterrupted() || mcsOptions.timeoutMillis <= 0) {
+                    return null;
+                }
+            }
+            BaseMapping smsdMapping = MAPPING_ENGINE.findMcs(queryCopy, targetCopy, Algorithm.VFLibMCS,
+                    atomMatcher, bondMatcher, mcsOptions);
+            return addMCSSolution(key, mappingCache, smsdMapping, cacheable);
         }
 
         private Map<String, Integer> countAtomsBySymbol(IAtomContainer container) {
@@ -1539,16 +1509,13 @@ public class GraphMatcher extends Debugger {
             return MappingKeyUtil.buildPairKey(
                     compound1,
                     compound2,
-                    theory.name(),
+                    useCdkMcs ? theory.name() + "/CDK" : theory.name(),
                     settings.atomType,
                     settings.bondMatch,
                     settings.ringMatch,
                     settings.ringSizeMatch);
         }
 
-        /*
-         * copy old mapping from the cache to new
-         */
         MCSSolution copyOldSolutionToNew(int queryPosition, int targetPosition,
                 IAtomContainer compound1, IAtomContainer compound2, MCSSolution oldSolution) {
             AtomAtomMapping atomAtomMapping = oldSolution.getAtomAtomMapping();
@@ -1566,14 +1533,11 @@ public class GraphMatcher extends Debugger {
             return mcsSolution;
         }
 
-        MCSSolution addMCSSolution(String key, ThreadSafeCache<String, MCSSolution> mappingcache, BaseMapping isomorphism) {
+        MCSSolution addMCSSolution(String key, ThreadSafeCache<String, MCSSolution> mappingcache,
+                BaseMapping isomorphism, boolean cacheable) {
 
             MAPPING_ENGINE.applyDefaultFilters(isomorphism);
             LOGGER.debug("MCS " + isomorphism.getFirstAtomMapping().getCount());
-            /*
-             * In case of Complete subgraph, don't use Energy filter
-             *
-             */
             MCSSolution mcs = new MCSSolution(getQueryPosition(), getTargetPosition(),
                     isomorphism.getQuery(), isomorphism.getTarget(), isomorphism.getFirstAtomMapping());
             mcs.setEnergy(isomorphism.getEnergyScore(0));
@@ -1583,7 +1547,7 @@ public class GraphMatcher extends Debugger {
             long time = stopTime - startTime;
             printMatch(isomorphism);
             LOGGER.debug("\" Time:\" " + time);
-            if (!isomorphism.isSearchComplete()) {
+            if (!cacheable || !isomorphism.isSearchComplete()) {
                 return mcs;
             }
             MCSSolution cached = mappingcache.putIfAbsent(key, mcs);

@@ -7,9 +7,10 @@ to atoms in products. It looks for conserved structure, ranks candidate maps
 by coverage and chemical changes, and reports the changes implied by the
 selected map.
 
-RDT v4.1.0 uses CDK for reaction input and output, atom typing, aromaticity,
-ring perception and depiction. SMSD supplies substructure and maximum common
-substructure (MCS) searches. [Build configuration](../pom.xml)
+RDT uses CDK for reaction input and output, atom typing, aromaticity,
+ring perception and depiction. Both CDK and SMSD supply maximum common
+substructure (MCS) searches. SMSD also supplies the substructure searches.
+[Build configuration](../pom.xml)
 
 ## Input and standardisation
 
@@ -43,10 +44,13 @@ If both sides contain the same multiset of stereochemical structures, RDT
 uses MIN alone. For other reactions with at most five reactant and product
 components in total, it tries MIN first, or RINGS first when complex mapping
 is enabled and rings are present. The command line enables complex mapping
-with `-c`. RDT can accept the first result when the reaction is balanced by
-heavy element and at least 95% of its heavy reactant atoms are mapped. Larger
-reactions and small reactions that fail this check try the remaining
-applicable strategies in parallel.
+with `-c`. On this route, RDT checks one bond-order-sensitive alternative
+for a balanced input when the first map covers all heavy atoms without
+residual completion. RDT can complete a partial map on balanced working
+structures when existing pairs are consistent and each unmatched atom has
+one possible partner of the same element and isotope. Larger reactions
+and small reactions that need residual completion or fail the coverage
+check try the remaining applicable strategies in parallel.
 [Strategy execution](../src/main/java/com/bioinceptionlabs/reactionblast/mapping/CallableAtomMappingTool.java)
 
 ## Matching molecules and assembling a map
@@ -62,30 +66,39 @@ For the general search, RDT can use working atom order to map structurally
 identical pairs. It screens the remaining pairs by relative size and
 path-fingerprint similarity. For eligible connected pairs it tries
 substructure containment, with a second pass that relaxes atom typing.
-When containment fails, SMSD searches for a common edge subgraph for
-bond-order matching, or a common induced subgraph otherwise. Substructure
-attempts have a five-second limit each. A full pairwise MCS search has a
-ten-second limit and can return a result from an unfinished search. RDT
-caches only completed search results.
+When containment fails, RDT tries CDK MCS for supported pairs from
+heavy-atom-balanced reactions. SMSD handles other pairs. If CDK yields no
+usable result and time remains, RDT falls back to SMSD. Strict aromatic
+matching distinguishes aromatic and aliphatic sites.
 [Pair matching](../src/main/java/com/bioinceptionlabs/reactionblast/mapping/GraphMatcher.java)
 
 For each strategy, RDT scores the available pairs by atom overlap,
 similarity, stereochemistry, fragmentation, bond energy and mapped carbon
-count. It selects a pair, takes the matched atoms out of the working graphs
-and refreshes affected pairs. This allows one reactant to contribute atoms
-to several products, or several reactants to contribute atoms to one
-product.
+count. Before removing any atoms from the working graphs, it checks that
+both endpoints of each pair are still present and that each atom is used
+once. RDT refreshes affected pairs and discards cached atom pairs when it
+clears their scores. This allows one reactant to contribute atoms to several
+products, or several reactants to contribute atoms to one product.
 [Pair assignment](../src/main/java/com/bioinceptionlabs/reactionblast/mapping/algorithm/GameTheoryEngine.java)
+
+Before assigning the final atom labels, RDT can exchange compatible
+partners within a component to reduce bond edits. An exchange keeps the
+same atoms mapped on both sides. It must reduce the number of bond
+formations and cleavages or preserve their locations.
+[Map refinement](../src/main/java/com/bioinceptionlabs/reactionblast/mapping/MappedPartnerRefinement.java)
 
 ## Selecting the result
 
-RDT first ranks the candidates by heavy-atom coverage and estimated bond
-and fragment changes. It removes duplicates using coverage counts and the
-original atom positions of the mapped pairs. It then computes detailed bond
-changes for a shortlist and compares its maps using criteria that include
-bond and stereo changes, fragmentation and bond energy. Ties can be
-resolved by the atom-position signature. The selected map is the result of
-this bounded search and comparison.
+RDT discards failed strategies and maps with invalid pairs. It favours
+complete maps and uses heavy-atom coverage when ranking candidates for
+balanced inputs. It removes duplicates using coverage counts and the
+original atom positions of the mapped pairs. The quick score estimates
+bond and fragment changes and treats alternate Kekulé bond orders as
+equivalent when the bond is aromatic and in a ring on both sides.
+
+RDT calculates detailed bond changes for the shortlist and compares its
+maps by bond and stereo changes, fragmentation and bond energy. Ties can be
+resolved by the atom-position signature.
 [Candidate selection](../src/main/java/com/bioinceptionlabs/reactionblast/mechanism/ReactionMechanismTool.java)
 
 ## Bond changes and output
@@ -102,6 +115,13 @@ the reaction centre. It also provides a sorted signature of these patterns
 and a SHA-256 hash derived from their graph. The command line can write
 mapped RXN, text or XML reports and a CDK reaction image.
 [Java result](../src/main/java/com/bioinceptionlabs/reactionblast/api/ReactionResult.java) · [Depiction example](../README.md#draw-bond-changes-from-an-existing-atom-map)
+
+The command-line comparison reports three weighted Tanimoto scores for
+bond changes, reaction centres and reaction structure. Java
+`ReactionResult.similarity` uses set Tanimoto across the combined change
+and reaction-centre features. Keep the mapped results to compare a query
+with a collection without remapping every reaction.
+[Comparison example](../README.md#compare-two-reactions)
 
 ## Benchmark and references
 

@@ -119,9 +119,7 @@ interface IGraphTheoryMatrix {
 }
 
 /**
- * Consolidated game-theory engine for atom-atom mapping.
- * Merges: BaseGameTheory, GameTheoryFactory, GameTheoryMax, GameTheoryMin,
- *         GameTheoryMixture, GameTheoryRings, GameTheoryMatrix
+ * Game-theory strategies for atom mapping.
  *
  * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
@@ -132,8 +130,6 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
     private static final long serialVersionUID = 1698688633678282L;
     private static final ReactionMappingEngine MAPPING_ENGINE
             = SmsdReactionMappingEngine.getInstance();
-
-    // ---- BaseGameTheory methods inlined into outer class ----
 
     protected static boolean isPseudoAtoms(IAtomContainer atomContainer) {
         for (IAtom atom : atomContainer.atoms()) {
@@ -189,13 +185,7 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
                                 refillMatrixWithOldData(mh, substrateIndex, productIndex);
                             }
                         } else {
-                            mh.getGraphSimilarityMatrix().setValue(substrateIndex, productIndex, 0.0);
-                            mh.getStereoMatrix().setValue(substrateIndex, productIndex, 0.0);
-                            mh.getCliqueMatrix().setValue(substrateIndex, productIndex, 0.0);
-                            mh.getCarbonOverlapMatrix().setValue(substrateIndex, productIndex, 0.0);
-                            mh.getFragmentMatrix().setValue(substrateIndex, productIndex, 0.0);
-                            mh.getEnergyMatrix().setValue(substrateIndex, productIndex, 0.0);
-                            mh.getFPSimilarityMatrix().setValue(substrateIndex, productIndex, 0.0);
+                            clearScores(mh, substrateIndex, productIndex);
                         }
                     } catch (IOException | CDKException ex) {
                         LOGGER.error(SEVERE, null, ex);
@@ -236,13 +226,7 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
                             refillMatrixWithOldData(mh, substrateIndex, productIndex);
                         }
                     } else {
-                        mh.getGraphSimilarityMatrix().setValue(substrateIndex, productIndex, 0.0);
-                        mh.getStereoMatrix().setValue(substrateIndex, productIndex, 0.0);
-                        mh.getCliqueMatrix().setValue(substrateIndex, productIndex, 0.0);
-                        mh.getCarbonOverlapMatrix().setValue(substrateIndex, productIndex, 0.0);
-                        mh.getFragmentMatrix().setValue(substrateIndex, productIndex, 0.0);
-                        mh.getEnergyMatrix().setValue(substrateIndex, productIndex, 0.0);
-                        mh.getFPSimilarityMatrix().setValue(substrateIndex, productIndex, 0.0);
+                        clearScores(mh, substrateIndex, productIndex);
                     }
                 }
             }
@@ -500,6 +484,11 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
     }
 
     private void clearScores(Holder holder, int substrateIndex, int productIndex) {
+        try {
+            holder.getBestMatchContainer().Erase(substrateIndex, productIndex);
+        } catch (IOException ex) {
+            LOGGER.warn("Could not clear the cached atom pairs", ex);
+        }
         holder.getCliqueMatrix().setValue(substrateIndex, productIndex, 0.0);
         holder.getGraphSimilarityMatrix().setValue(substrateIndex, productIndex, 0.0);
         holder.getStereoMatrix().setValue(substrateIndex, productIndex, 0.0);
@@ -574,8 +563,6 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
         return copyOldSolutionToNew(queryPosition, targetPosition, educt, product, cached);
     }
 
-    // ========== Inner class: GameTheoryFactory ==========
-
     public static class GameTheoryFactory implements Serializable {
 
         private static final long serialVersionUID = 01567272317571L;
@@ -595,8 +582,6 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
         private GameTheoryFactory() {
         }
     }
-
-    // ========== Inner class: GameTheoryMax ==========
 
     static final class GameTheoryMax extends GameTheoryEngine {
 
@@ -738,8 +723,6 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
         @Override
         public int getDelta() { return delta; }
     }
-
-    // ========== Inner class: GameTheoryMin ==========
 
     static final class GameTheoryMin extends GameTheoryEngine {
 
@@ -897,8 +880,6 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
         public int getDelta() { return delta; }
     }
 
-    // ========== Inner class: GameTheoryMixture ==========
-
     static final class GameTheoryMixture extends GameTheoryEngine {
 
         private static final int MAX_MAPPING_ITERATIONS = 100;
@@ -1045,8 +1026,6 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
         public int getDelta() { return delta; }
     }
 
-    // ========== Inner class: GameTheoryRings ==========
-
     static final class GameTheoryRings extends GameTheoryEngine {
 
         private static final int MAX_MAPPING_ITERATIONS = 100;
@@ -1192,8 +1171,6 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
         public int getDelta() { return delta; }
     }
 
-    // ========== Inner class: GameTheoryMatrix ==========
-
     public static class GameTheoryMatrix extends GameTheoryEngine implements IGraphTheoryMatrix {
 
         private static final long serialVersionUID = 0x2c36427fd2L;
@@ -1214,6 +1191,11 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
         private final IMappingAlgorithm theory;
 
         public GameTheoryMatrix(IMappingAlgorithm theory, IReaction reaction, boolean removeHydrogen) throws Exception {
+            this(theory, reaction, removeHydrogen, false);
+        }
+
+        GameTheoryMatrix(IMappingAlgorithm theory, IReaction reaction, boolean removeHydrogen, boolean useCdkMcs)
+                throws Exception {
             this.theory = theory;
             this.removeHydrogen = removeHydrogen;
             this.reaction = reaction;
@@ -1229,16 +1211,16 @@ public abstract class GameTheoryEngine extends Debugger implements IGameTheory, 
             this.reactionBlastMolMapping = new MoleculeMoleculeMapping();
             try {
                 StoichiometricCoefficientReplicator_Structure_FingerPrint_MapGenerator();
-                BuildScoringMatrix();
+                BuildScoringMatrix(useCdkMcs);
             } catch (Exception e) {
                 LOGGER.error(e);
             }
         }
 
-        private void BuildScoringMatrix() throws Exception {
+        private void BuildScoringMatrix(boolean useCdkMcs) throws Exception {
             try {
                 matrixHolder = new Holder(theory, reactionID, eductCounter, productCounter,
-                        structureMapObj, bestMatchContainer, hydFreeFPContainer);
+                        structureMapObj, bestMatchContainer, hydFreeFPContainer, useCdkMcs);
                 this.reactionBlastMolMapping.setMolMappings(reactionID, matrixHolder.getMappingMolPair());
                 UpdateMatrix(matrixHolder, removeHydrogen);
             } catch (Exception e) {
