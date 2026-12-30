@@ -265,7 +265,7 @@ public class GraphMatcher extends Debugger {
                     } catch (CDKException | RuntimeException ex) {
                         eductCycleCache[i] = 0;
                     }
-                    eductStructureKeys[i] = MappingKeyUtil.computeStructureKey(educt);
+                    eductStructureKeys[i] = MappingKeyUtil.indexedStructureKey(educt);
                 }
             }
 
@@ -281,7 +281,7 @@ public class GraphMatcher extends Debugger {
                     } catch (CDKException | RuntimeException ex) {
                         productCycleCache[j] = 0;
                     }
-                    productStructureKeys[j] = MappingKeyUtil.computeStructureKey(product);
+                    productStructureKeys[j] = MappingKeyUtil.indexedStructureKey(product);
                 }
             }
 

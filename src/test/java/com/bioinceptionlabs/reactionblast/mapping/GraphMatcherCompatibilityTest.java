@@ -215,6 +215,19 @@ public class GraphMatcherCompatibilityTest {
     }
 
     @Test
+    public void cachedAtomIndicesRequireTheSameAtomOrder() throws Exception {
+        var parser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        var ethanol = parser.parseSmiles("CCO");
+        var reversed = parser.parseSmiles("OCC");
+        String mode = IMappingAlgorithm.MAX.name();
+
+        assertEquals(MappingKeyUtil.computeStructureKey(ethanol), MappingKeyUtil.computeStructureKey(reversed));
+        String original = MappingKeyUtil.buildPairKey(ethanol, ethanol, mode, false, true, false, false);
+        assertNotEquals(original, MappingKeyUtil.buildPairKey(reversed, ethanol, mode, false, true, false, false));
+        assertNotEquals(original, MappingKeyUtil.buildPairKey(ethanol, reversed, mode, false, true, false, false));
+    }
+
+    @Test
     public void replicateMappingRebindsTemplateOntoDifferentOccurrenceAtomIds() throws Exception {
         SmilesParser smilesParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
         IAtomContainer representativeQuery = smilesParser.parseSmiles("CCO");

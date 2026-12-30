@@ -43,13 +43,34 @@ public final class MappingKeyUtil {
         }
     }
 
+    /**
+     * A cached mapping stores atom indices. Canonical SMILES alone cannot
+     * distinguish the orderings of the same molecule in two requests.
+     */
+    static String indexedStructureKey(IAtomContainer molecule) {
+        if (molecule == null) return "null";
+        StringBuilder key = new StringBuilder(computeStructureKey(molecule));
+        for (var atom : molecule.atoms()) {
+            key.append('|').append(atom.getSymbol()).append(':').append(atom.getMassNumber())
+                    .append(':').append(atom.getFormalCharge()).append(':').append(atom.getImplicitHydrogenCount())
+                    .append(':').append(atom.isAromatic()).append(':').append(atom.isInRing());
+        }
+        for (var bond : molecule.bonds()) {
+            key.append('/').append(molecule.indexOf(bond.getBegin()))
+                    .append('-').append(molecule.indexOf(bond.getEnd())).append(':').append(bond.getOrder())
+                    .append(':').append(bond.isAromatic()).append(':').append(bond.isInRing())
+                    .append(':').append(bond.getStereo());
+        }
+        return key.toString();
+    }
+
     public static String buildPairKey(IAtomContainer query, IAtomContainer target,
             String modeLabel,
             boolean atomType, boolean bondMatch,
             boolean ringMatch, boolean ringSizeMatch) {
         return buildPairKey(
-                computeStructureKey(query),
-                computeStructureKey(target),
+                indexedStructureKey(query),
+                indexedStructureKey(target),
                 modeLabel,
                 atomType, bondMatch, ringMatch, ringSizeMatch);
     }

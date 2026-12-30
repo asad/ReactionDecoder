@@ -24,6 +24,8 @@ import java.util.List;
 import org.openscience.cdk.interfaces.IReaction;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
 import org.openscience.cdk.smiles.SmilesParser;
+import org.openscience.cdk.tools.ILoggingTool;
+import org.openscience.cdk.tools.LoggingToolFactory;
 import com.bioinceptionlabs.reactionblast.fingerprints.IPatternFingerprinter;
 import com.bioinceptionlabs.reactionblast.mechanism.BondChangeCalculator;
 import com.bioinceptionlabs.reactionblast.mechanism.MappingSolution;
@@ -43,6 +45,8 @@ import com.bioinceptionlabs.reactionblast.tools.StandardizeReaction;
  * @author Syed Asad Rahman <info@bioinceptionlabs.com>
  */
 public final class RDT {
+
+    private static final ILoggingTool LOGGER = LoggingToolFactory.createLoggingTool(RDT.class);
 
     private RDT() {}
 
@@ -75,10 +79,30 @@ public final class RDT {
             IReaction reaction = sp.parseReactionSmiles(reactionSmiles);
             reaction.setID("RDT_" + Integer.toHexString(reactionSmiles.hashCode()));
 
-            ReactionMechanismTool rmt = new ReactionMechanismTool(
-                    reaction, true, generate2D, false, complexMapping, true, new StandardizeReaction());
-
-            return extractResult(rmt, reactionSmiles);
+            boolean corrected = AromaticMapping.assignOrders(reaction, reactionSmiles);
+            MappingSolution solution = mapReaction(reaction, generate2D, complexMapping);
+            BondChangeCalculator changes = solution == null ? null : solution.getBondChangeCalculator();
+            if (corrected && solution != null) {
+                // A Kekulé form can bias the match towards one orientation of a ring.
+                try {
+                    if (AromaticMapping.preservesMaximumBonds(solution.getReaction())) {
+                        return extractResult(solution, changes, reactionSmiles, false);
+                    }
+                    IReaction aromatic = sp.parseReactionSmiles(reactionSmiles);
+                    aromatic.setID(reaction.getID());
+                    MappingSolution alternative = mapReaction(aromatic, generate2D, complexMapping);
+                    if (alternative != null) {
+                        BondChangeCalculator revised = AromaticMapping.compare(
+                                solution.getReaction(), alternative.getReaction(), reactionSmiles, generate2D);
+                        if (revised != null) {
+                            return extractResult(alternative, revised, reactionSmiles, true);
+                        }
+                    }
+                } catch (Exception ex) {
+                    LOGGER.warn("Could not check the alternative aromatic mapping", ex);
+                }
+            }
+            return extractResult(solution, changes, reactionSmiles, false);
         } catch (Exception e) {
             throw new RuntimeException("Mapping failed for: " + reactionSmiles, e);
         }
@@ -97,15 +121,20 @@ public final class RDT {
         return r1.similarity(r2);
     }
 
-    private static ReactionResult extractResult(ReactionMechanismTool rmt, String inputSmiles) {
-        MappingSolution solution = rmt.getSelectedSolution();
+    private static MappingSolution mapReaction(IReaction reaction, boolean generate2D,
+            boolean complexMapping) throws Exception {
+        return new ReactionMechanismTool(reaction, true, generate2D, false, complexMapping,
+                true, new StandardizeReaction()).getSelectedSolution();
+    }
+
+    private static ReactionResult extractResult(MappingSolution solution,
+            BondChangeCalculator bcc, String inputSmiles, boolean verify) throws Exception {
         if (solution == null) {
             return new ReactionResult(inputSmiles, null, 0, 0, 0,
                     new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
                     new ArrayList<>(), "NONE");
         }
 
-        BondChangeCalculator bcc = solution.getBondChangeCalculator();
         List<String> formedCleaved;
         List<String> orderChanges;
         List<String> stereoChanges;
@@ -116,6 +145,7 @@ public final class RDT {
             stereoChanges = extractFeatures(bcc.getStereoChangesWFingerprint());
             reactionCentre = extractFeatures(bcc.getReactionCenterWFingerprint());
         } catch (Exception e) {
+            if (verify) throw e;
             formedCleaved = new ArrayList<>();
             orderChanges = new ArrayList<>();
             stereoChanges = new ArrayList<>();
@@ -127,7 +157,12 @@ public final class RDT {
             org.openscience.cdk.smiles.SmilesGenerator sg = new org.openscience.cdk.smiles.SmilesGenerator(
                     org.openscience.cdk.smiles.SmiFlavor.Stereo | org.openscience.cdk.smiles.SmiFlavor.AtomAtomMap);
             mappedSmiles = sg.create(bcc.getReaction());
-        } catch (Exception ignored) {}
+            if (verify && (mappedSmiles == null || mappedSmiles.isBlank())) {
+                throw new IllegalStateException("Empty mapped reaction");
+            }
+        } catch (Exception ex) {
+            if (verify) throw ex;
+        }
 
         String algorithm = solution.getAlgorithmID() != null
                 ? solution.getAlgorithmID().name() : "UNKNOWN";
