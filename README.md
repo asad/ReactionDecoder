@@ -2,7 +2,7 @@
   <img src="docs/images/rdt-logo.svg" alt="Reaction Decoder Tool logo" width="360">
 </p>
 
-# Reaction Decoder Tool (RDT) v4.2.0
+# Reaction Decoder Tool (RDT) v4.2.1
 
 RDT is an open-source tool for mapping reactant atoms to product atoms, identifying bond and stereochemistry changes, and comparing reaction fingerprints.
 
@@ -14,10 +14,10 @@ Build with JDK 25 and Maven. [Download a release](https://github.com/asad/Reacti
 
 ```sh
 mvn -P local package
-java -jar target/rdt-4.2.0-jar-with-dependencies.jar --help
+java -jar target/rdt-4.2.1-jar-with-dependencies.jar --help
 ```
 
-Maven coordinates are `com.bioinceptionlabs:rdt:4.2.0`. This version uses CDK 2.14.1 and SMSD 8.2.1. [Build configuration](pom.xml)
+Build coordinates are `com.bioinceptionlabs:rdt:4.2.1`. This version uses CDK 2.14.1 and SMSD 8.2.1. [Build configuration](pom.xml)
 
 ## Command line
 
@@ -26,7 +26,7 @@ Run these examples from the repository root. RDT writes reports to the working d
 ### Map a reaction from SMILES
 
 ```sh
-java -Djava.awt.headless=true -jar target/rdt-4.2.0-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar target/rdt-4.2.1-jar-with-dependencies.jar \
   -j AAM -Q SMI -q 'CC(=O)O.OCC>>CC(=O)OCC.O' -f TEXT -g
 ```
 
@@ -37,7 +37,7 @@ The example draws the acetylation of salicylic acid. Conserved fragments keep th
 ```sh
 reactants='[CH3:1][C:2](=[O:3])[O:4][C:5](=[O:6])[CH3:7].[OH:8][c:9]1[cH:10][cH:11][cH:12][cH:13][c:14]1[C:15](=[O:16])[OH:17]'
 products='[CH3:7][C:5](=[O:6])[O:8][c:9]1[cH:10][cH:11][cH:12][cH:13][c:14]1[C:15](=[O:16])[OH:17].[CH3:1][C:2](=[O:3])[OH:4]'
-java -Djava.awt.headless=true -jar target/rdt-4.2.0-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar target/rdt-4.2.1-jar-with-dependencies.jar \
   -j ANNOTATE -Q SMI -q "$reactants>>$products" -u -f XML -g
 ```
 
@@ -48,7 +48,7 @@ java -Djava.awt.headless=true -jar target/rdt-4.2.0-jar-with-dependencies.jar \
 ### Compare two reactions
 
 ```sh
-java -Djava.awt.headless=true -jar target/rdt-4.2.0-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar target/rdt-4.2.1-jar-with-dependencies.jar \
   -j COMPARE -Q SMI -q 'CC(=O)O.CO>>CC(=O)OC.O' \
   -T SMI -t 'CCO>>CC=O' -f BOTH
 ```
@@ -80,7 +80,7 @@ public class Example {
 Save this as `Example.java` and run it from the repository root.
 
 ```sh
-java -cp target/rdt-4.2.0-jar-with-dependencies.jar Example.java
+java -cp target/rdt-4.2.1-jar-with-dependencies.jar Example.java
 ```
 
 Java similarity is set Tanimoto across the combined change and reaction-centre features. Use `RDT.compare` to map and compare two reaction SMILES directly, or keep the `ReactionResult` objects to rank a collection by similarity.
@@ -107,11 +107,11 @@ For the USPTO-50K benchmark, pass `-Duspto.csv=/path/to/remapped_USPTO_50K.csv` 
 
 ### Lin Golden dataset
 
-The 1,851 reactions include 1,015 balanced inputs with equal heavy-atom counts by element and 836 unbalanced inputs. A complete map pairs every heavy atom and wildcard on both sides.
+The open-source figures below are from RDT v4.2.0. The 1,851 reactions include 1,015 balanced inputs with equal heavy-atom counts by element and 836 unbalanced inputs. A complete map pairs every heavy atom and wildcard on both sides.
 
 | Mapping coverage | Open-source RDT v4.2.0 | Proprietary RDT Pro [\*](#rdt-pro) |
 | --- | ---: | ---: |
-| Access | [Local JAR and Java API](#quick-start) | [Argo web tools][argo] |
+| Access | [Local JAR and Java API](#quick-start) | [Argo Map][argo] |
 | Complete maps on balanced inputs | 987 / 1,015 (97.24%) | 1,014 / 1,015 (99.90%) |
 | Valid partial maps on balanced inputs | 25 / 1,015 (2.46%) | 0 / 1,015 (0.00%) |
 | Valid partial maps on unbalanced inputs | 836 / 836 (100.00%) | 836 / 836 (100.00%) |
@@ -134,9 +134,9 @@ Each edition uses its own symmetry-aware scorer. RDT excludes bonds with an unma
 
 <a name="rdt-pro"></a>
 
-\* The RDT Pro column shows an earlier benchmark run. Try a reaction or view the current benchmark in Argo Map. [Visit Argo][argo]
+\* The RDT Pro column shows an earlier benchmark run. [Try a reaction in Argo Map][argo]
 
-[argo]: https://tools.bioinceptionlabs.com/
+[argo]: https://tools.bioinceptionlabs.com/map
 
 Other studies report results on Lin’s reactions for RXNMapper-v2, LocalMapper, GraphormerMapper and MAPPA. [RXNMapper-v2](https://doi.org/10.1039/d6dd00425c) · [LocalMapper and GraphormerMapper](https://doi.org/10.1038/s41467-024-46364-y) · [MAPPA, Table 4](https://arxiv.org/html/2611.25052v1#S5.T4)
 

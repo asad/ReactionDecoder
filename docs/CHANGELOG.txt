@@ -1,3 +1,8 @@
+RDT v4.2.1 (30 December 2026)
+----------------------------
+- Preserve explicit aromatic bonds when mapping reaction SMILES through the Java API.
+- Keep cached atom mappings tied to the input atom order.
+
 RDT v4.2.0 (8 December 2026)
 ---------------------------
 - Correct atom-pair validation and bond-change scoring.

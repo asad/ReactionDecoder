@@ -5,7 +5,7 @@
     <artifactId>rdt</artifactId>
     <description>Reaction Decoder Tool</description>
     <url>https://github.com/asad/ReactionDecoder</url>
-    <version>4.2.0</version>
+    <version>4.2.1</version>
     <packaging>jar</packaging>
     <properties>
         <jdk.version>25</jdk.version>
@@ -21,7 +21,7 @@
         <connection>scm:git:https://github.com/asad/ReactionDecoder.git</connection>
         <developerConnection>scm:git:ssh://git@github.com/asad/ReactionDecoder.git</developerConnection>
         <url>https://github.com/asad/ReactionDecoder.git</url>
-        <tag>v4.2.0</tag>
+        <tag>v4.2.1</tag>
     </scm>
     <issueManagement>
         <url>https://github.com/asad/ReactionDecoder/issues</url>

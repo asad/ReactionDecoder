@@ -70,7 +70,7 @@ Both all-reaction agreement rates include the declined reaction in the denominat
 
 ## Results by heavy-atom balance
 
-The [v4.2.0 table](#rdt-v420) reports the current open-source results.
+The [v4.2.0 table](#rdt-v420) reports the open-source results for that release.
 
 A reaction is heavy-atom balanced when the original reactant and product sides have the same atom counts by element, ignoring hydrogen. The cohort sizes include failed mappings.
 
