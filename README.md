@@ -107,30 +107,30 @@ For the USPTO-50K benchmark, pass `-Duspto.csv=/path/to/remapped_USPTO_50K.csv` 
 
 ### Lin Golden dataset
 
-The open-source figures below are from RDT v4.2.0. The 1,851 reactions include 1,015 balanced inputs with equal heavy-atom counts by element and 836 unbalanced inputs. A complete map pairs every heavy atom and wildcard on both sides.
+The open-source figures below are from RDT v4.2.1. The 1,851 reactions include 1,015 balanced inputs with equal heavy-atom counts by element and 836 unbalanced inputs. A complete map pairs every heavy atom and wildcard on both sides.
 
-| Mapping coverage | Open-source RDT v4.2.0 | Proprietary RDT Pro [\*](#rdt-pro) |
+| Mapping coverage | Open-source RDT v4.2.1 | Proprietary RDT Pro [\*](#rdt-pro) |
 | --- | ---: | ---: |
 | Access | [Local JAR and Java API](#quick-start) | [Argo Map][argo] |
-| Complete maps on balanced inputs | 987 / 1,015 (97.24%) | 1,014 / 1,015 (99.90%) |
+| Complete maps on balanced inputs | 990 / 1,015 (97.54%) | 1,014 / 1,015 (99.90%) |
 | Valid partial maps on balanced inputs | 25 / 1,015 (2.46%) | 0 / 1,015 (0.00%) |
 | Valid partial maps on unbalanced inputs | 836 / 836 (100.00%) | 836 / 836 (100.00%) |
-| Total valid maps | 1,848 / 1,851 (99.84%) | 1,850 / 1,851 (99.95%) |
+| Total valid maps | 1,851 / 1,851 (100.00%) | 1,850 / 1,851 (99.95%) |
 
 #### Agreement with the reference
 
 Each edition uses its own symmetry-aware scorer. RDT excludes bonds with an unmapped endpoint, and RDT Pro scores partial maps on the mapped core. An em dash marks an unreported result.
 
-| Agreement measure | Open-source RDT v4.2.0 | Proprietary RDT Pro |
+| Agreement measure | Open-source RDT v4.2.1 | Proprietary RDT Pro |
 | --- | ---: | ---: |
-| Whole-map agreement on complete maps | 734 / 987 (74.37%) | 975 / 1,014 (96.15%) |
-| Bond-change agreement on complete maps | 734 / 987 (74.37%) | 976 / 1,014 (96.25%) |
-| Whole-map agreement across all inputs | 1,220 / 1,851 (65.91%) | — |
-| Bond-change agreement across all inputs | 1,223 / 1,851 (66.07%) | 1,678 / 1,851 (90.65%) |
+| Whole-map agreement on complete maps | 738 / 990 (74.55%) | 975 / 1,014 (96.15%) |
+| Bond-change agreement on complete maps | 738 / 990 (74.55%) | 976 / 1,014 (96.25%) |
+| Whole-map agreement across all inputs | 1,225 / 1,851 (66.18%) | — |
+| Bond-change agreement across all inputs | 1,228 / 1,851 (66.34%) | 1,678 / 1,851 (90.65%) |
 | Reference-core equivalence across all inputs | — | 1,785 / 1,851 (96.43%) |
 | Individual reference bond correspondences matched on complete maps | — | 23,750 / 23,996 (98.97%) |
 
-[Results by balance, exact scores and reproduction commands](docs/LIN.md#rdt-v420)
+[Results by balance, exact scores and reproduction commands](docs/LIN.md#rdt-v421)
 
 <a name="rdt-pro"></a>
 
