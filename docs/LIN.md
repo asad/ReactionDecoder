@@ -69,7 +69,29 @@ The v4.1.0 mapper was evaluated on JDK 25 with CDK 2.14.1 and SMSD 8.2.1. The sc
 | Exact molecule correspondence | 1,534 / 1,851 (82.87%) |
 | Exact reaction-centre agreement | 1,047 / 1,851 (56.56%) |
 
-## Proprietary RDT Pro v6.11.0
+## RDT Pro
+
+The single-map evaluation on 31 December 2026 returned valid maps for all 1,851 Lin reactions. All 1,015 balanced inputs received complete maps, and all 836 unbalanced inputs received partial maps.
+
+| Agreement measure | All inputs (1,851) | Complete maps (1,015) |
+| --- | ---: | ---: |
+| Strict whole-map agreement | — | 981 / 1,015 (96.65%) |
+| Exact core bond-change agreement | 1,694 / 1,851 (91.52%) | 982 / 1,015 (96.75%) |
+| Reference-core equivalence | 1,794 / 1,851 (96.92%) | 996 / 1,015 (98.13%) |
+
+Strict whole-map agreement is measured on complete maps. Its denominator includes one input with an invalid reference map. Exact core bond-change agreement gives zero credit to the 77 inputs with empty reference bond-change sets.
+
+| RDT Pro metric | Balanced (1,015 reactions) | Unbalanced (836 reactions) |
+| --- | ---: | ---: |
+| Exact core bond-change agreement | 982 / 1,015 (96.75%) | 712 / 836 (85.17%) |
+| Reference-core equivalence | 996 / 1,015 (98.13%) | 798 / 836 (95.45%) |
+| Reference atom pairs matched | 22,350 / 22,392 (99.81%) | 18,709 / 18,928 (98.84%) |
+
+Overall, RDT Pro matched 41,059 / 41,320 (99.37%) reference atom pairs. On complete maps it matched 23,786 / 24,012 (99.06%) reference bond correspondences.
+
+## Earlier RDT Pro evaluation
+
+These earlier figures were reported alongside the RDT v4.2.1 benchmark.
 
 RDT Pro evaluated all 1,851 reactions with its symmetry-aware scorer. It returned 1,014 complete maps and 836 partial maps and declined one reaction. A complete map covers all heavy atoms and wildcard sites in the evaluated reaction. Hydrogen labels are optional.
 
@@ -105,7 +127,7 @@ A complete one-to-one map requires balance. Each edition returned a valid partia
 | Symmetry-aware whole-map agreement | 635 (62.56%) | 478 (57.18%) |
 | Symmetry-aware bond-change agreement | 635 (62.56%) | 481 (57.54%) |
 
-| RDT Pro metric | Balanced (1,015 reactions) | Unbalanced (836 reactions) |
+| Earlier RDT Pro metric | Balanced (1,015 reactions) | Unbalanced (836 reactions) |
 | --- | ---: | ---: |
 | Reactions with a valid map | 1,014 (99.90%) | 836 (100%) |
 | Reactions with a complete map | 1,014 (99.90%) | 0 (0.00%) |

@@ -2,7 +2,7 @@
   <img src="docs/images/rdt-logo.svg" alt="Reaction Decoder Tool logo" width="360">
 </p>
 
-# Reaction Decoder Tool (RDT) v4.2.1
+# Reaction Decoder Tool (RDT) v4.2.2
 
 RDT is an open-source tool for mapping reactant atoms to product atoms, identifying bond and stereochemistry changes, and comparing reaction fingerprints.
 
@@ -10,14 +10,16 @@ For supported molecule pairs in balanced reactions, RDT uses CDK for maximum com
 
 ## Quick start
 
-Build with JDK 25 and Maven. [Download a release](https://github.com/asad/ReactionDecoder/releases)
+Run RDT with JDK 25. [Download the latest published release](https://github.com/asad/ReactionDecoder/releases/latest)
+
+To build from source, use Maven from the repository root.
 
 ```sh
 mvn -P local package
-java -jar target/rdt-4.2.1-jar-with-dependencies.jar --help
+java -jar target/rdt-4.2.2-jar-with-dependencies.jar --help
 ```
 
-Build coordinates are `com.bioinceptionlabs:rdt:4.2.1`. This version uses CDK 2.14.1 and SMSD 8.2.1. [Build configuration](pom.xml)
+Build coordinates are `com.bioinceptionlabs:rdt:4.2.2`. This version uses CDK 2.14.1 and SMSD 8.2.1. [Build configuration](pom.xml)
 
 ## Command line
 
@@ -26,7 +28,7 @@ Run these examples from the repository root. RDT writes reports to the working d
 ### Map a reaction from SMILES
 
 ```sh
-java -Djava.awt.headless=true -jar target/rdt-4.2.1-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar target/rdt-4.2.2-jar-with-dependencies.jar \
   -j AAM -Q SMI -q 'CC(=O)O.OCC>>CC(=O)OCC.O' -f TEXT -g
 ```
 
@@ -37,7 +39,7 @@ The example draws the acetylation of salicylic acid. Conserved fragments keep th
 ```sh
 reactants='[CH3:1][C:2](=[O:3])[O:4][C:5](=[O:6])[CH3:7].[OH:8][c:9]1[cH:10][cH:11][cH:12][cH:13][c:14]1[C:15](=[O:16])[OH:17]'
 products='[CH3:7][C:5](=[O:6])[O:8][c:9]1[cH:10][cH:11][cH:12][cH:13][c:14]1[C:15](=[O:16])[OH:17].[CH3:1][C:2](=[O:3])[OH:4]'
-java -Djava.awt.headless=true -jar target/rdt-4.2.1-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar target/rdt-4.2.2-jar-with-dependencies.jar \
   -j ANNOTATE -Q SMI -q "$reactants>>$products" -u -f XML -g
 ```
 
@@ -48,7 +50,7 @@ java -Djava.awt.headless=true -jar target/rdt-4.2.1-jar-with-dependencies.jar \
 ### Compare two reactions
 
 ```sh
-java -Djava.awt.headless=true -jar target/rdt-4.2.1-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar target/rdt-4.2.2-jar-with-dependencies.jar \
   -j COMPARE -Q SMI -q 'CC(=O)O.CO>>CC(=O)OC.O' \
   -T SMI -t 'CCO>>CC=O' -f BOTH
 ```
@@ -80,7 +82,7 @@ public class Example {
 Save this as `Example.java` and run it from the repository root.
 
 ```sh
-java -cp target/rdt-4.2.1-jar-with-dependencies.jar Example.java
+java -cp target/rdt-4.2.2-jar-with-dependencies.jar Example.java
 ```
 
 Java similarity is set Tanimoto across the combined change and reaction-centre features. Use `RDT.compare` to map and compare two reaction SMILES directly, or keep the `ReactionResult` objects to rank a collection by similarity.
@@ -112,29 +114,29 @@ The open-source figures below are from RDT v4.2.1. The 1,851 reactions include 1
 | Mapping coverage | Open-source RDT v4.2.1 | Proprietary RDT Pro [\*](#rdt-pro) |
 | --- | ---: | ---: |
 | Access | [Local JAR and Java API](#quick-start) | [Argo Map][argo] |
-| Complete maps on balanced inputs | 990 / 1,015 (97.54%) | 1,014 / 1,015 (99.90%) |
+| Complete maps on balanced inputs | 990 / 1,015 (97.54%) | 1,015 / 1,015 (100.00%) |
 | Valid partial maps on balanced inputs | 25 / 1,015 (2.46%) | 0 / 1,015 (0.00%) |
 | Valid partial maps on unbalanced inputs | 836 / 836 (100.00%) | 836 / 836 (100.00%) |
-| Total valid maps | 1,851 / 1,851 (100.00%) | 1,850 / 1,851 (99.95%) |
+| Total valid maps (complete or partial) | 1,851 / 1,851 (100.00%) | 1,851 / 1,851 (100.00%) |
 
 #### Agreement with the reference
 
-Each edition uses its own symmetry-aware scorer. RDT excludes bonds with an unmapped endpoint, and RDT Pro scores partial maps on the mapped core. An em dash marks an unreported result.
+The editions use separate scorers. Open-source RDT excludes bonds with an unmapped endpoint. RDT Pro scores exact bond-change agreement on the mapped core. An em dash marks an unreported result.
 
 | Agreement measure | Open-source RDT v4.2.1 | Proprietary RDT Pro |
 | --- | ---: | ---: |
-| Whole-map agreement on complete maps | 738 / 990 (74.55%) | 975 / 1,014 (96.15%) |
-| Bond-change agreement on complete maps | 738 / 990 (74.55%) | 976 / 1,014 (96.25%) |
+| Whole-map agreement on complete maps | 738 / 990 (74.55%) | 981 / 1,015 (96.65%) |
+| Bond-change agreement on complete maps | 738 / 990 (74.55%) | 982 / 1,015 (96.75%) |
 | Whole-map agreement across all inputs | 1,225 / 1,851 (66.18%) | — |
-| Bond-change agreement across all inputs | 1,228 / 1,851 (66.34%) | 1,678 / 1,851 (90.65%) |
-| Reference-core equivalence across all inputs | — | 1,785 / 1,851 (96.43%) |
-| Individual reference bond correspondences matched on complete maps | — | 23,750 / 23,996 (98.97%) |
+| Bond-change agreement across all inputs | 1,228 / 1,851 (66.34%) | 1,694 / 1,851 (91.52%) |
+| Reference-core equivalence across all inputs | — | 1,794 / 1,851 (96.92%) |
+| Individual reference bond correspondences matched on complete maps | — | 23,786 / 24,012 (99.06%) |
 
 [Results by balance, exact scores and reproduction commands](docs/LIN.md#rdt-v421)
 
 <a name="rdt-pro"></a>
 
-\* The RDT Pro column shows an earlier benchmark run. [Try a reaction in Argo Map][argo]
+\* The RDT Pro figures are from the 31 December 2026 single-map evaluation. [RDT Pro benchmark details](docs/LIN.md#rdt-pro) · [Try RDT Pro in Argo Map][argo]
 
 [argo]: https://tools.bioinceptionlabs.com/map
 

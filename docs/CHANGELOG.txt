@@ -1,3 +1,7 @@
+RDT v4.2.2 (31 December 2026)
+----------------------------
+- Update the Lin benchmark comparison with the latest RDT Pro evaluation.
+
 RDT v4.2.1 (30 December 2026)
 ----------------------------
 - Preserve explicit aromatic bonds when mapping reaction SMILES through the Java API.
