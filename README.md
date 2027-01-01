@@ -4,143 +4,112 @@
 
 # Reaction Decoder Tool (RDT) v4.2.2
 
-RDT is an open-source tool for mapping reactant atoms to product atoms, identifying bond and stereochemistry changes, and comparing reaction fingerprints.
-
-For supported molecule pairs in balanced reactions, RDT uses CDK for maximum common substructure searches, with SMSD as a fallback. [Mapping algorithm](docs/ALGORITHM.md)
+RDT maps reactant atoms to products, identifies bond and stereochemistry changes, and compares reaction fingerprints.
 
 ## Quick start
 
-Run RDT with JDK 25. [Download the latest published release](https://github.com/asad/ReactionDecoder/releases/latest)
+Use JDK 25. [Download the executable JAR](https://github.com/asad/ReactionDecoder/releases/download/v4.2.2/rdt-4.2.2-jar-with-dependencies.jar) and run these commands from its directory.
 
-To build from source, use Maven from the repository root.
+```sh
+RDT_JAR=rdt-4.2.2-jar-with-dependencies.jar
+java -jar "$RDT_JAR" --help
+```
+
+To build from source, run this from the repository root.
 
 ```sh
 mvn -P local package
-java -jar target/rdt-4.2.2-jar-with-dependencies.jar --help
+RDT_JAR=target/rdt-4.2.2-jar-with-dependencies.jar
 ```
 
-Build coordinates are `com.bioinceptionlabs:rdt:4.2.2`. This version uses CDK 2.14.1 and SMSD 8.2.1. [Build configuration](pom.xml)
+Build coordinates are `com.bioinceptionlabs:rdt:4.2.2`. [Build configuration](pom.xml)
 
 ## Command line
 
-Run these examples from the repository root. RDT writes reports to the working directory.
+Use the JAR path set above. Reports are written to the working directory.
 
 ### Map a reaction from SMILES
 
 ```sh
-java -Djava.awt.headless=true -jar target/rdt-4.2.2-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar "$RDT_JAR" \
   -j AAM -Q SMI -q 'CC(=O)O.OCC>>CC(=O)OCC.O' -f TEXT -g
 ```
 
 ### Draw bond changes from an existing atom map
 
-The example draws the acetylation of salicylic acid. Conserved fragments keep their colour. Peach marks bond cleavage, green marks bond formation, and atom labels use element colours.
+![Acetylation of salicylic acid with shared fragment tints and coloured bond changes](docs/images/reaction-depiction.png)
+
+<details>
+<summary>Command for this drawing</summary>
 
 ```sh
 reactants='[CH3:1][C:2](=[O:3])[O:4][C:5](=[O:6])[CH3:7].[OH:8][c:9]1[cH:10][cH:11][cH:12][cH:13][c:14]1[C:15](=[O:16])[OH:17]'
 products='[CH3:7][C:5](=[O:6])[O:8][c:9]1[cH:10][cH:11][cH:12][cH:13][c:14]1[C:15](=[O:16])[OH:17].[CH3:1][C:2](=[O:3])[OH:4]'
-java -Djava.awt.headless=true -jar target/rdt-4.2.2-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar "$RDT_JAR" \
   -j ANNOTATE -Q SMI -q "$reactants>>$products" -u -f XML -g
 ```
 
-![Acetylation of salicylic acid with shared fragment tints and coloured bond changes](docs/images/reaction-depiction.png)
+`-u` keeps the supplied map when eligible. `-g` writes `ECBLAST_smiles_ANNONATE.png`.
 
-`-u` keeps an eligible supplied atom map. `-g` writes the depicted reaction to `ECBLAST_smiles_ANNONATE.png` next to the report.
+</details>
 
 ### Compare two reactions
 
 ```sh
-java -Djava.awt.headless=true -jar target/rdt-4.2.2-jar-with-dependencies.jar \
+java -Djava.awt.headless=true -jar "$RDT_JAR" \
   -j COMPARE -Q SMI -q 'CC(=O)O.CO>>CC(=O)OC.O' \
   -T SMI -t 'CCO>>CC=O' -f BOTH
 ```
 
-The report gives weighted similarities for bond changes (BC), reaction centres (RC) and reaction structure (ST). To compare RXN files, set `-Q RXN` and `-T RXN` and pass the two file paths with `-q` and `-t`. Add `-u` to keep eligible supplied maps or `-g` to draw both reactions.
+The report gives weighted similarities for bond changes, reaction centres and reaction structure. Use `-Q RXN` and `-T RXN` for RXN files.
 
 ## Java API
 
-Use `RDT.map` to map reaction SMILES and extract EC-BLAST-style fingerprints. This example reuses a mapped result to compare two reactions.
+`RDT.map` maps reaction SMILES and extracts EC-BLAST-style fingerprints. Save this as `Example.java`.
 
 ```java
 import com.bioinceptionlabs.reactionblast.api.RDT;
-import com.bioinceptionlabs.reactionblast.api.ReactionResult;
 
 public class Example {
     public static void main(String[] args) {
-        ReactionResult result = RDT.map("CC(=O)O.CO>>CC(=O)OC.O");
-        ReactionResult other = RDT.map("CCO>>CC=O");
-
+        var result = RDT.map("CC(=O)O.CO>>CC(=O)OC.O");
         System.out.println(result.getMappedSmiles());
-        System.out.println(result.getTotalBondChanges());
         System.out.println(result.getFormedCleavedBonds());
-        System.out.println(result.getOrderChangedBonds());
-        System.out.println(result.similarity(other));
+        System.out.println(result.similarity(RDT.map("CCO>>CC=O")));
     }
 }
 ```
 
-Save this as `Example.java` and run it from the repository root.
-
 ```sh
-java -cp target/rdt-4.2.2-jar-with-dependencies.jar Example.java
+java -cp "$RDT_JAR" Example.java
 ```
 
-Java similarity is set Tanimoto across the combined change and reaction-centre features. Use `RDT.compare` to map and compare two reaction SMILES directly, or keep the `ReactionResult` objects to rank a collection by similarity.
-
-Use `ReactionMechanismTool` to control mapping options or inspect the selected solution. It accepts CDK's `IReaction` and RDT's `ReactionGraph` interface. [Mapping API](src/main/java/com/bioinceptionlabs/reactionblast/mechanism/ReactionMechanismTool.java) · [Reaction graph](src/main/java/com/bioinceptionlabs/reactionblast/model/ReactionGraph.java) · [CDK adapter](src/main/java/com/bioinceptionlabs/reactionblast/cdk/CDKAdapter.java)
+Use `RDT.compare` for a one-off comparison. Keep mapped results to compare against a collection. [Java API](src/main/java/com/bioinceptionlabs/reactionblast/api/RDT.java)
 
 ### Migrating from earlier releases
 
-Update imports from `uk.ac.ebi` to `com.bioinceptionlabs` for the `aamtool` and `reactionblast` packages.
-
-`Substructure.getLastSearchResult()` now returns `Substructure.SubstructureResult`.
+Update `aamtool` and `reactionblast` imports from `uk.ac.ebi` to `com.bioinceptionlabs`. `Substructure.getLastSearchResult()` returns `Substructure.SubstructureResult`.
 
 ## Tests and benchmarks
 
-| Command | Runs |
-| --- | --- |
-| `mvn test` | Fast regression tests |
-| `mvn -P full-tests test` | Fast and extended regression tests |
-| `mvn -P benchmarks test` | Benchmarks |
-
-To generate PNGs during tests, pass `-Drdt.generate.test.images=true`.
-
-For the USPTO-50K benchmark, pass `-Duspto.csv=/path/to/remapped_USPTO_50K.csv` if the CSV is outside `test_data/`.
+Run `mvn test` for fast tests, `mvn -P full-tests test` for extended tests, or `mvn -P benchmarks test` for benchmarks.
 
 ### Lin Golden dataset
 
-The open-source figures below are from RDT v4.2.1. The 1,851 reactions include 1,015 balanced inputs with equal heavy-atom counts by element and 836 unbalanced inputs. A complete map pairs every heavy atom and wildcard on both sides.
+Both editions evaluated all 1,851 reactions. Valid maps include complete and partial maps. The agreement figures use different scorers.
 
-| Mapping coverage | Open-source RDT v4.2.1 | Proprietary RDT Pro [\*](#rdt-pro) |
+| Measure | Open-source RDT v4.2.1 | Proprietary RDT Pro [\*](#rdt-pro) |
 | --- | ---: | ---: |
-| Access | [Local JAR and Java API](#quick-start) | [Argo Map][argo] |
-| Complete maps on balanced inputs | 990 / 1,015 (97.54%) | 1,015 / 1,015 (100.00%) |
-| Valid partial maps on balanced inputs | 25 / 1,015 (2.46%) | 0 / 1,015 (0.00%) |
-| Valid partial maps on unbalanced inputs | 836 / 836 (100.00%) | 836 / 836 (100.00%) |
-| Total valid maps (complete or partial) | 1,851 / 1,851 (100.00%) | 1,851 / 1,851 (100.00%) |
-
-#### Agreement with the reference
-
-The editions use separate scorers. Open-source RDT excludes bonds with an unmapped endpoint. RDT Pro scores exact bond-change agreement on the mapped core. An em dash marks an unreported result.
-
-| Agreement measure | Open-source RDT v4.2.1 | Proprietary RDT Pro |
-| --- | ---: | ---: |
+| Valid maps | 1,851 / 1,851 (100%) | 1,851 / 1,851 (100%) |
+| Complete maps on balanced inputs | 990 / 1,015 (97.54%) | 1,015 / 1,015 (100%) |
 | Whole-map agreement on complete maps | 738 / 990 (74.55%) | 981 / 1,015 (96.65%) |
-| Bond-change agreement on complete maps | 738 / 990 (74.55%) | 982 / 1,015 (96.75%) |
-| Whole-map agreement across all inputs | 1,225 / 1,851 (66.18%) | — |
 | Bond-change agreement across all inputs | 1,228 / 1,851 (66.34%) | 1,694 / 1,851 (91.52%) |
-| Reference-core equivalence across all inputs | — | 1,794 / 1,851 (96.92%) |
-| Individual reference bond correspondences matched on complete maps | — | 23,786 / 24,012 (99.06%) |
 
-[Results by balance, exact scores and reproduction commands](docs/LIN.md#rdt-v421)
+[Full results, scoring and reproduction commands](docs/LIN.md)
 
 <a name="rdt-pro"></a>
 
-\* The RDT Pro figures are from the 31 December 2026 single-map evaluation. [RDT Pro benchmark details](docs/LIN.md#rdt-pro) · [Try RDT Pro in Argo Map][argo]
-
-[argo]: https://tools.bioinceptionlabs.com/map
-
-Other studies report results on Lin’s reactions for RXNMapper-v2, LocalMapper, GraphormerMapper and MAPPA. [RXNMapper-v2](https://doi.org/10.1039/d6dd00425c) · [LocalMapper and GraphormerMapper](https://doi.org/10.1038/s41467-024-46364-y) · [MAPPA, Table 4](https://arxiv.org/html/2611.25052v1#S5.T4)
+\* RDT Pro figures are from the 31 December 2026 single-map evaluation. [Try RDT Pro in Argo Map](https://tools.bioinceptionlabs.com/map)
 
 ## Documentation
 

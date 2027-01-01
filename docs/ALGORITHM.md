@@ -16,8 +16,8 @@ substructure (MCS) searches. SMSD also supplies the substructure searches.
 
 The command line accepts reaction SMILES and MDL RXN V2000. The Java API accepts
 reaction SMILES through `RDT.map` and CDK `IReaction` or RDT `ReactionGraph`
-through `ReactionMechanismTool`. For annotation or comparison, pass `-u` on
-the command line to retain an eligible supplied atom map. [Usage](../README.md)
+through `ReactionMechanismTool`. Pass `-u` to retain an eligible supplied atom
+map when mapping, annotating or comparing on the command line. [Usage](../README.md)
 
 For fresh mapping, RDT prepares working copies and assigns identifiers that
 trace atoms to their original component and position. Separate occurrences of
@@ -42,15 +42,16 @@ or a source of atoms. RDT searches for candidate maps with four strategies.
 
 If both sides contain the same multiset of stereochemical structures, RDT
 uses MIN alone. For other reactions with at most five reactant and product
-components in total, it tries MIN first, or RINGS first when complex mapping
-is enabled and rings are present. The command line enables complex mapping
-with `-c`. On this route, RDT checks one bond-order-sensitive alternative
-for a balanced input when the first map covers all heavy atoms without
-residual completion. RDT can complete a partial map on balanced working
-structures when existing pairs are consistent and each unmatched atom has
-one possible partner of the same element and isotope. Larger reactions
-and small reactions that need residual completion or fail the coverage
-check try the remaining applicable strategies in parallel.
+components after standardisation, it tries MIN first, or RINGS first when
+complex mapping is enabled and rings are present. Use `-c` for complex mapping.
+If the first map pairs every heavy atom in the working reaction without
+residual completion and the result is non-identity, RDT stops for unbalanced
+inputs and checks one bond-order-sensitive alternative for balanced inputs.
+RDT can complete a partial map on balanced working structures when the
+existing pairs are consistent and each unmatched atom has one possible
+partner of the same element and isotope. Larger reactions and small reactions
+that need residual completion or fail the coverage check try the remaining
+applicable strategies in parallel.
 [Strategy execution](../src/main/java/com/bioinceptionlabs/reactionblast/mapping/CallableAtomMappingTool.java)
 
 ## Matching molecules and assembling a map
